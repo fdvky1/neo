@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"strings"
 
 	hc "neo/context"
@@ -18,13 +19,28 @@ func init() {
 	core.Default.Register(Sticker)
 	core.Default.Use(func(ctx *hc.Ctx) bool {
 		msg := ctx.Message()
-		quoted := hc.GetQuotedMessage(msg)
-		if msg.GetAudioMessage() == nil || quoted.GetStickerMessage() == nil {
+		sticker := hc.GetQuotedMessage(msg).GetStickerMessage()
+		if sticker == nil {
+			return false
+		}
+		// The document mimetype only filters obvious non-audio before downloading;
+		// ffmpeg still decides, and no audio stream falls through to the sticker command.
+		var source whatsmeow.DownloadableMessage
+		silent := false
+		switch {
+		case msg.GetAudioMessage() != nil:
+			source = msg.GetAudioMessage()
+		case msg.GetDocumentMessage() != nil:
+			doc := msg.GetDocumentMessage()
+			if !couldBeAudio(doc.GetMimetype(), doc.GetFileName()) {
+				return false
+			}
+			source, silent = doc, true
+		default:
 			return false
 		}
 		args, _ := splitAudioFlag(ctx.Arguments())
-		createAudioSticker(ctx, quoted.GetStickerMessage(), msg.GetAudioMessage(), args)
-		return true
+		return createAudioSticker(ctx, sticker, source, args, silent)
 	})
 }
 
@@ -139,6 +155,21 @@ func stickerMeta(args []string) (packName, publisher string) {
 	return packName, publisher
 }
 
+// couldBeAudio filters out documents that ffmpeg cannot turn into audio before
+// downloading them. The mimetype is sender-supplied, so it only rules files out,
+// never in: a positive answer still goes through ffmpeg.
+func couldBeAudio(mimetype, filename string) bool {
+	ext := strings.ToLower(path.Ext(filename))
+	switch ext {
+	case ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".oga", ".wav", ".flac",
+		".amr", ".wma", ".aiff", ".aif", ".mp4", ".mkv", ".webm", ".mov", ".3gp", ".m4v":
+		return true
+	}
+	// Covers audio/*, video/*, and application/ogg; anything else (pdf, zip, docx) is out.
+	return strings.HasPrefix(mimetype, "audio/") || strings.HasPrefix(mimetype, "video/") ||
+		mimetype == "application/ogg"
+}
+
 // splitAudioFlag strips the -a/-audio flag so it is not read as a pack name.
 func splitAudioFlag(args []string) (rest []string, withAudio bool) {
 	for _, a := range args {
@@ -151,35 +182,40 @@ func splitAudioFlag(args []string) (rest []string, withAudio bool) {
 	return rest, withAudio
 }
 
-func createAudioSticker(ctx *hc.Ctx, sticker *waE2E.StickerMessage, audio *waE2E.AudioMessage, args []string) {
+func createAudioSticker(ctx *hc.Ctx, sticker *waE2E.StickerMessage, source whatsmeow.DownloadableMessage, args []string, silent bool) bool {
 	packName, publisher := stickerMeta(args)
-	audioData, err := ctx.Client().Download(context.Background(), audio)
+	audioData, err := ctx.Client().Download(context.Background(), source)
 	if err != nil {
 		ctx.Reply(fmt.Sprintf("error downloading audio: %v", err))
-		return
+		return true
 	}
 	ogg, seconds, err := helper.ConvertAudioToOgg(audioData)
 	if err != nil {
+		if silent {
+			// Not audio after all: let the sticker command handle the reply.
+			return false
+		}
 		ctx.Reply(fmt.Sprintf("error converting audio: %v", err))
-		return
+		return true
 	}
 	if len(ogg) > 1_000_000 {
 		ctx.Reply("error: audio sticker audio must be under 1 MB")
-		return
+		return true
 	}
 
 	webpData, err := ctx.Client().Download(context.Background(), sticker)
 	if err != nil {
 		ctx.Reply(fmt.Sprintf("error downloading sticker: %v", err))
-		return
+		return true
 	}
 	finalSticker, err := helper.InjectSoundExif(webpData, packName, publisher, ogg)
 	if err != nil {
 		ctx.Reply(fmt.Sprintf("error preparing sticker: %v", err))
-		return
+		return true
 	}
 	w, h := sticker.GetWidth(), sticker.GetHeight()
 	if err := ctx.SendAudioSticker(finalSticker, ogg, seconds, w, h, sticker.GetIsAnimated()); err != nil {
 		ctx.Reply(fmt.Sprintf("error sending audio sticker: %v", err))
 	}
+	return true
 }
