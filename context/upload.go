@@ -3,6 +3,7 @@ package context
 import (
 	stdctx "context"
 	"strings"
+	"time"
 
 	"github.com/gabriel-vasile/mimetype"
 	"go.mau.fi/whatsmeow"
@@ -136,6 +137,39 @@ func (c *Ctx) SendDocument(bytes []byte, title, filename string) {
 		return
 	}
 	c.SendMessage(&waE2E.Message{DocumentMessage: doc})
+}
+
+func (c *Ctx) SendAudioSticker(webp, audio []byte, seconds uint32, width, height uint32, animated bool) error {
+	stickerResp, err := c.client.Upload(stdctx.Background(), webp, whatsmeow.MediaImage)
+	if err != nil {
+		return err
+	}
+	audioResp, err := c.client.Upload(stdctx.Background(), audio, whatsmeow.MediaAudio)
+	if err != nil {
+		return err
+	}
+
+	if width == 0 || height == 0 {
+		width, height = 512, 512
+	}
+	now := time.Now().Unix()
+	sticker := &waE2E.StickerMessage{
+		URL: &stickerResp.URL, DirectPath: &stickerResp.DirectPath,
+		MediaKey: stickerResp.MediaKey, FileEncSHA256: stickerResp.FileEncSHA256,
+		FileSHA256: stickerResp.FileSHA256, FileLength: &stickerResp.FileLength,
+		Mimetype: proto.String("image/webp"), Height: proto.Uint32(height), Width: proto.Uint32(width),
+		MediaKeyTimestamp: proto.Int64(now),
+		IsAnimated:        proto.Bool(animated), Emojis: proto.String("🔊"),
+		Audio: &waE2E.StickerMessage_AudioMessage{AudioMessage: &waE2E.AudioMessage{
+			URL: &audioResp.URL, DirectPath: &audioResp.DirectPath,
+			MediaKey: audioResp.MediaKey, FileEncSHA256: audioResp.FileEncSHA256,
+			FileSHA256: audioResp.FileSHA256, FileLength: &audioResp.FileLength,
+			MediaKeyTimestamp: proto.Int64(now),
+			Mimetype:          proto.String("audio/ogg; codecs=opus"), Seconds: proto.Uint32(seconds),
+		}},
+	}
+	_, err = c.client.SendMessage(stdctx.Background(), c.event.Info.Chat, &waE2E.Message{StickerMessage: sticker})
+	return err
 }
 
 func (c *Ctx) SendSticker(bytes []byte) {

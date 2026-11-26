@@ -3,31 +3,34 @@ package helper
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"os/exec"
 
 	"github.com/davidbyttow/govips/v2/vips"
 )
 
 func ConvertImageToWebp(imgData []byte) ([]byte, error) {
-	img, err := vips.NewImageFromBuffer(imgData)
+	// Shrink on load: libvips decodes JPEG at reduced scale instead of full resolution.
+	img, err := vips.NewThumbnailWithSizeFromBuffer(imgData, 512, 512, vips.InterestingNone, vips.SizeBoth)
 	if err != nil {
-		return nil, fmt.Errorf("failed to load image: %w", err)
+		return nil, fmt.Errorf("failed to load/resize image: %w", err)
 	}
 	defer img.Close()
-
-	if !img.HasAlpha() {
-		if err := img.AddAlpha(); err != nil {
-			return nil, fmt.Errorf("failed to add alpha: %w", err)
-		}
-	}
-
-	if err := img.ThumbnailWithSize(512, 512, vips.InterestingNone, vips.SizeBoth); err != nil {
-		return nil, fmt.Errorf("failed to resize: %w", err)
-	}
 
 	// Center in 512x512 canvas with transparent background (fit: contain)
 	w, h := img.Width(), img.Height()
 	if w != 512 || h != 512 {
+		// Grayscale loads as b-w; a 4-value background needs RGB bands.
+		if img.Interpretation() != vips.InterpretationSRGB {
+			if err := img.ToColorSpace(vips.InterpretationSRGB); err != nil {
+				return nil, fmt.Errorf("failed to convert colorspace: %w", err)
+			}
+		}
+		if !img.HasAlpha() {
+			if err := img.AddAlpha(); err != nil {
+				return nil, fmt.Errorf("failed to add alpha: %w", err)
+			}
+		}
 		left := (512 - w) / 2
 		top := (512 - h) / 2
 		if err := img.EmbedBackgroundRGBA(left, top, 512, 512, &vips.ColorRGBA{R: 0, G: 0, B: 0, A: 0}); err != nil {
@@ -36,9 +39,9 @@ func ConvertImageToWebp(imgData []byte) ([]byte, error) {
 	}
 
 	webpBuf, _, err := img.ExportWebp(&vips.WebpExportParams{
-		Quality:         100,
+		Quality:         85,
 		Lossless:        false,
-		ReductionEffort: 6,
+		ReductionEffort: 2,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to export webp: %w", err)
@@ -47,15 +50,58 @@ func ConvertImageToWebp(imgData []byte) ([]byte, error) {
 	return webpBuf, nil
 }
 
+func ConvertAudioToOgg(audioData []byte) ([]byte, uint32, error) {
+	ffmpegCmd := exec.Command("ffmpeg",
+		"-hide_banner", "-loglevel", "error",
+		"-i", "pipe:0", "-vn", "-ac", "1", "-ar", "48000",
+		"-c:a", "libopus", "-b:a", "32k", "-f", "ogg", "pipe:1",
+	)
+	ffmpegCmd.Stdin = bytes.NewReader(audioData)
+	var outBuf bytes.Buffer
+	var stderr bytes.Buffer
+	ffmpegCmd.Stdout = &outBuf
+	ffmpegCmd.Stderr = &stderr
+	if err := ffmpegCmd.Run(); err != nil {
+		return nil, 0, fmt.Errorf("ffmpeg audio convert failed: %w, stderr: %s", err, stderr.String())
+	}
+
+	tmp, err := os.CreateTemp("", "audio-sticker-*.ogg")
+	if err != nil {
+		return nil, 0, fmt.Errorf("create audio probe file: %w", err)
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(outBuf.Bytes()); err != nil {
+		tmp.Close()
+		return nil, 0, fmt.Errorf("write audio probe file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, 0, fmt.Errorf("close audio probe file: %w", err)
+	}
+
+	probe := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", tmp.Name())
+	var duration bytes.Buffer
+	probe.Stdout = &duration
+	if err := probe.Run(); err != nil {
+		return nil, 0, fmt.Errorf("ffprobe audio duration failed: %w", err)
+	}
+	var seconds float64
+	if _, err := fmt.Sscanf(duration.String(), "%f", &seconds); err != nil || seconds <= 0 {
+		return nil, 0, fmt.Errorf("invalid audio duration %q", duration.String())
+	}
+	return outBuf.Bytes(), uint32(seconds + 0.5), nil
+}
+
 func ConvertVideoToWebp(vidData []byte) ([]byte, error) {
 	ffmpegCmd := exec.Command("ffmpeg",
 		"-y", "-hide_banner", "-loglevel", "error",
+		"-threads", "0",
 		"-i", "pipe:0",
 		"-ss", "00:00:00", "-t", "00:00:15",
 		"-vcodec", "libwebp",
-		"-vf", "fps=10,scale=720:-1:flags=lanczos:force_original_aspect_ratio=increase,crop=512:512,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,setsar=1",
+		"-vf", "fps=10,scale=512:512:flags=bicubic:force_original_aspect_ratio=increase,crop=512:512,setsar=1",
+		"-compression_level", "2",
+		"-q:v", "65",
 		"-loop", "0",
-		"-preset", "default",
 		"-an",
 		"-f", "webp", "pipe:1",
 	)

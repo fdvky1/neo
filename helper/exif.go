@@ -2,6 +2,8 @@ package helper
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -13,6 +15,7 @@ type StickerMetadata struct {
 	Name      string   `json:"sticker-pack-name"`
 	Publisher string   `json:"sticker-pack-publisher"`
 	Emojis    []string `json:"emojis,omitempty"`
+	SoundSHA  string   `json:"sound-sha256,omitempty"`
 }
 
 func writeUIntLE(buffer []byte, value, offset, byteLength int64) {
@@ -29,12 +32,17 @@ func writeUIntLE(buffer []byte, value, offset, byteLength int64) {
 	copy(buffer[offset:], slice)
 }
 
-func createMetadataBytes(packName, publisher string) []byte {
+func createMetadataBytes(packName, publisher, soundSHA string) []byte {
+	emoji := "😀"
+	if soundSHA != "" {
+		emoji = "🔊"
+	}
 	exifObj := StickerMetadata{
 		PackId:    "com.wa.bot.sticker",
 		Name:      packName,
 		Publisher: publisher,
-		Emojis:    []string{"😀"},
+		Emojis:    []string{emoji},
+		SoundSHA:  soundSHA,
 	}
 
 	exifJson, err := json.Marshal(exifObj)
@@ -51,6 +59,15 @@ func createMetadataBytes(packName, publisher string) []byte {
 
 // InjectExif takes raw WebP bytes and constructs a new WebP RIFF byte slice containing the EXIF metadata
 func InjectExif(webpData []byte, packName, publisher string) ([]byte, error) {
+	return injectExif(webpData, packName, publisher, "")
+}
+
+func InjectSoundExif(webpData []byte, packName, publisher string, audio []byte) ([]byte, error) {
+	hash := sha256.Sum256(audio)
+	return injectExif(webpData, packName, publisher, base64.StdEncoding.EncodeToString(hash[:]))
+}
+
+func injectExif(webpData []byte, packName, publisher, soundSHA string) ([]byte, error) {
 	if len(webpData) < 12 || string(webpData[0:4]) != "RIFF" || string(webpData[8:12]) != "WEBP" {
 		return nil, fmt.Errorf("not a valid WEBP file")
 	}
@@ -123,7 +140,7 @@ func InjectExif(webpData []byte, packName, publisher string) ([]byte, error) {
 		offset += 8 + int(paddedSize)
 	}
 
-	exifMeta := createMetadataBytes(packName, publisher)
+	exifMeta := createMetadataBytes(packName, publisher, soundSHA)
 	if exifMeta == nil {
 		return nil, fmt.Errorf("failed to create exif byte payload")
 	}

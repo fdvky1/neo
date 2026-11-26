@@ -1,5 +1,5 @@
 # Stage: build
-FROM golang:1.25.5-alpine AS build
+FROM golang:1.26-alpine AS build
 
 # Install build dependencies (CGO for go-sqlite3 + govips)
 RUN apk add --no-cache gcc musl-dev vips-dev
@@ -15,9 +15,8 @@ COPY . .
 RUN CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="-w -s" -o /app/neo .
 
 # Stage: prod
-FROM alpine:latest AS prod
+FROM alpine:3.24 AS prod
 
-# Install runtime dependencies (vips for image processing, ffmpeg for video)
 RUN apk add --no-cache \
     ffmpeg \
     vips \
