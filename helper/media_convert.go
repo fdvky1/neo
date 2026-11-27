@@ -54,6 +54,7 @@ func ConvertAudioToOgg(audioData []byte) ([]byte, uint32, error) {
 	ffmpegCmd := exec.Command("ffmpeg",
 		"-hide_banner", "-loglevel", "error",
 		"-i", "pipe:0", "-vn", "-ac", "1", "-ar", "48000",
+		"-t", "15",
 		"-c:a", "libopus", "-b:a", "32k", "-f", "ogg", "pipe:1",
 	)
 	ffmpegCmd.Stdin = bytes.NewReader(audioData)
@@ -91,7 +92,25 @@ func ConvertAudioToOgg(audioData []byte) ([]byte, uint32, error) {
 	return outBuf.Bytes(), uint32(seconds + 0.5), nil
 }
 
+// MaxStickerSize is the WhatsApp sticker limit that freezes oversized stickers.
+const MaxStickerSize = 1_000_000
+
 func ConvertVideoToWebp(vidData []byte) ([]byte, error) {
+	// Step quality down until the sticker fits; a fixed quality still overflows on
+	// noisy video (measured: 15s of noise is 2.3 MB even at quality 0).
+	for _, q := range []int{65, 30, 20, 10, 0} {
+		out, err := convertVideoToWebp(vidData, q)
+		if err != nil {
+			return nil, err
+		}
+		if len(out) <= MaxStickerSize {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("video is too detailed for a sticker under 1 MB")
+}
+
+func convertVideoToWebp(vidData []byte, quality int) ([]byte, error) {
 	ffmpegCmd := exec.Command("ffmpeg",
 		"-y", "-hide_banner", "-loglevel", "error",
 		"-threads", "0",
@@ -100,7 +119,7 @@ func ConvertVideoToWebp(vidData []byte) ([]byte, error) {
 		"-vcodec", "libwebp",
 		"-vf", "fps=10,scale=512:512:flags=bicubic:force_original_aspect_ratio=increase,crop=512:512,setsar=1",
 		"-compression_level", "2",
-		"-q:v", "65",
+		"-q:v", fmt.Sprint(quality),
 		"-loop", "0",
 		"-an",
 		"-f", "webp", "pipe:1",

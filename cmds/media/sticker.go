@@ -109,7 +109,7 @@ var Sticker = &core.Command{
 				ctx.Reply(fmt.Sprintf("error extracting audio: %v", err))
 				return
 			}
-			if len(ogg) > 1_000_000 {
+			if len(ogg) > helper.MaxStickerSize {
 				ctx.Reply("error: audio sticker audio must be under 1 MB")
 				return
 			}
@@ -198,7 +198,7 @@ func createAudioSticker(ctx *hc.Ctx, sticker *waE2E.StickerMessage, source whats
 		ctx.Reply(fmt.Sprintf("error converting audio: %v", err))
 		return true
 	}
-	if len(ogg) > 1_000_000 {
+	if len(ogg) > helper.MaxStickerSize {
 		ctx.Reply("error: audio sticker audio must be under 1 MB")
 		return true
 	}

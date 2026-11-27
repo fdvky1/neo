@@ -33,6 +33,59 @@ func TestConvertAudioToOgg(t *testing.T) {
 	}
 }
 
+func TestConvertAudioToOggClipsTo15s(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe is not installed")
+	}
+
+	cmd := exec.Command("ffmpeg", "-f", "lavfi", "-i", "sine=frequency=440:duration=20", "-f", "wav", "pipe:1")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	wav, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("generate test audio: %v: %s", err, stderr.String())
+	}
+
+	_, seconds, err := ConvertAudioToOgg(wav)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seconds != 15 {
+		t.Fatalf("want audio clipped to 15s, got %ds", seconds)
+	}
+}
+
+func TestConvertVideoToWebpFitsStickerLimit(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+
+	// A 20s clip at the default quality is over 1 MB, so this only passes by
+	// stepping the quality ladder down.
+	cmd := exec.Command("ffmpeg", "-f", "lavfi", "-i", "testsrc2=size=512x512:rate=25:duration=20",
+		"-c:v", "libx264", "-preset", "ultrafast", "-f", "matroska", "pipe:1")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	vid, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("generate test video: %v: %s", err, stderr.String())
+	}
+
+	out, err := ConvertVideoToWebp(vid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) > MaxStickerSize {
+		t.Fatalf("sticker too large: %d bytes", len(out))
+	}
+	if !bytes.HasPrefix(out, []byte("RIFF")) || !bytes.Contains(out[:16], []byte("WEBP")) {
+		t.Fatal("output is not webp")
+	}
+}
+
 func TestConvertImageToWebp(t *testing.T) {
 	// Wide image: must be contained and centered into a 512x512 canvas.
 	src, err := vips.Black(800, 200)
