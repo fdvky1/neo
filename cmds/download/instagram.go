@@ -1,13 +1,14 @@
 package download
 
 import (
-	"fmt"
 	"regexp"
 
 	"neo/api"
 	hc "neo/context"
 	"neo/core"
 )
+
+var igURLRegex = regexp.MustCompile(`(?i)(?:instagram\.com|instagr\.am)\/(?:p|reel|tv)\/([a-zA-Z0-9_\-]+)`)
 
 type instagramVideo struct {
 	Src       string `json:"src"`
@@ -25,51 +26,48 @@ var Instagram = &core.Command{
 	Name:        "instagram",
 	Aliases:     []string{"ig"},
 	Category:    "download",
-	Description: "Download Instagram media",
+	Description: "Mengunduh foto atau video Instagram",
+	Usage:       "ig <link instagram>",
+	Example:     "ig https://www.instagram.com/p/Cq2s0YcJ8pX/",
 	Run: func(ctx *hc.Ctx) {
 		url := ctx.Arg(0)
 		if url == "" {
-			ctx.Reply("Usage: !ig <url>")
+			ctx.Usage("Link Instagram belum dikirim.")
+			return
+		}
+		if !igURLRegex.MatchString(url) {
+			ctx.Usage("Link Instagram tidak valid: " + url)
 			return
 		}
 
-		igRegex := regexp.MustCompile(`(?i)(?:instagram\.com|instagr\.am)\/(?:p|reel|tv)\/([a-zA-Z0-9_\-]+)`)
-		if !igRegex.MatchString(url) {
-			ctx.Reply("Invalid Instagram URL")
-			return
-		}
-
-		ctx.Send("Downloading...")
+		ctx.Send("🔎 Mengambil media...")
 		var res instagramResult
 		if err := api.Default().Get("/ig", map[string]string{"url": url}, &res); err != nil {
-			ctx.Reply(fmt.Sprintf("Failed to fetch: %v", err))
+			ctx.Reply("❌ Gagal mengambil media: " + err.Error())
+			return
+		}
+
+		if len(res.Videos)+len(res.Images) == 0 {
+			ctx.Reply("❌ Tidak ada media yang bisa diunduh. Pastikan postingan publik dan bukan story.")
 			return
 		}
 
 		for _, video := range res.Videos {
 			data, _, err := api.Download(video.Src)
 			if err != nil {
-				ctx.Reply(fmt.Sprintf("Download failed: %v", err))
+				ctx.Reply("❌ Gagal mengunduh video: " + err.Error())
 				return
 			}
-			// if i == 0 {
-			// 	ctx.SendVideo(data, fmt.Sprintf("Instagram Video\n%s", url))
-			// } else {
 			ctx.SendVideo(data, "")
-			// }
 		}
 
 		for _, imgURL := range res.Images {
 			data, _, err := api.Download(imgURL)
 			if err != nil {
-				ctx.Reply(fmt.Sprintf("Download failed: %v", err))
+				ctx.Reply("❌ Gagal mengunduh foto: " + err.Error())
 				return
 			}
-			// if i == 0 {
-			// 	ctx.SendImage(data, fmt.Sprintf("Instagram Image\n%s", url))
-			// } else {
 			ctx.SendImage(data, "")
-			// }
 		}
 	},
 }

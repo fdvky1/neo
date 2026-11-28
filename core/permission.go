@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"strings"
 
 	"go.mau.fi/whatsmeow"
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
@@ -23,20 +24,32 @@ func CheckCommandPermissions(cmd *Command, evt *events.Message) string {
 		switch p {
 		case PermissionGroupOnly:
 			if !evt.Info.IsGroup {
-				return "This command can only be used in groups"
+				return "Perintah ini hanya bisa dipakai di dalam grup."
 			}
 		case PermissionPrivateOnly:
 			if evt.Info.IsGroup {
-				return "This command can only be used in private chat"
+				return "Perintah ini hanya bisa dipakai di chat pribadi."
 			}
 		}
 	}
 	return ""
 }
 
-// sendPermissionDenied sends a plain text reply indicating why the
-// command was blocked, so the caller gets feedback instead of silence.
-func sendPermissionDenied(client *whatsmeow.Client, evt *events.Message, text string) {
+func permissionText(perms []Permission) string {
+	var parts []string
+	for _, p := range perms {
+		switch p {
+		case PermissionGroupOnly:
+			parts = append(parts, "grup")
+		case PermissionPrivateOnly:
+			parts = append(parts, "chat pribadi")
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// sendText sends a plain text reply, so the caller gets feedback instead of silence.
+func sendText(client *whatsmeow.Client, evt *events.Message, text string) {
 	client.SendMessage(context.Background(), evt.Info.Chat, &waE2E.Message{
 		ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 			Text: proto.String(text),

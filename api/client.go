@@ -74,11 +74,22 @@ func (c *Client) Get(path string, params map[string]string, target any) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("api %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return apiError(resp.StatusCode, body)
 	}
 
 	return json.NewDecoder(resp.Body).Decode(target)
+}
+
+// apiError turns the API's {"error": "..."} body into a short message for users.
+func apiError(status int, body []byte) error {
+	var payload struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(body, &payload) == nil && payload.Error != "" {
+		return fmt.Errorf("%s", payload.Error)
+	}
+	return fmt.Errorf("api %d: %s", status, strings.TrimSpace(string(body)))
 }
 
 // Download fetches a URL and returns the raw bytes and MIME type.
@@ -107,7 +118,7 @@ func Download(rawURL string) ([]byte, string, error) {
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, "", fmt.Errorf("download %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, "", apiError(resp.StatusCode, body)
 	}
 	if resp.ContentLength > MaxDownloadBytes {
 		return nil, "", fmt.Errorf("download too large: %d bytes", resp.ContentLength)
@@ -127,7 +138,6 @@ func Download(rawURL string) ([]byte, string, error) {
 		mime = mimetype.Detect(data).String()
 	}
 
-	// fmt.Printf("Downloaded %d bytes from %s, MIME: %s\n", len(data), rawURL, mime)
 	return data, mime, nil
 }
 
@@ -167,7 +177,12 @@ func downloadChunked(rawURL string) ([]byte, string, error) {
 			mime = resp.Header.Get("Content-Type")
 		}
 
-		data, err := io.ReadAll(io.LimitReader(resp.Body, int64(chunkSize+1)))
+		// 200 means the server ignored Range and sent the whole file already.
+		var body io.Reader = io.LimitReader(resp.Body, int64(chunkSize+1))
+		if resp.StatusCode == http.StatusOK {
+			body = io.LimitReader(resp.Body, MaxDownloadBytes+1)
+		}
+		data, err := io.ReadAll(body)
 		resp.Body.Close()
 		if err != nil {
 			return nil, "", err
@@ -190,6 +205,5 @@ func downloadChunked(rawURL string) ([]byte, string, error) {
 		detectedMime = mimetype.Detect(buf.Bytes()).String()
 	}
 
-	// fmt.Printf("Downloaded %d chunks (%d bytes) from %s, MIME: %s\n", (offset/chunkSize)+1, buf.Len(), rawURL, detectedMime)
 	return buf.Bytes(), detectedMime, nil
 }

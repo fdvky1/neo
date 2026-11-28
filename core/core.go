@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	hc "neo/context"
 
@@ -18,8 +20,34 @@ type Command struct {
 	Aliases     []string
 	Description string
 	Category    string
+	Usage       string
+	Example     string
+	Hidden      bool // omitted from the help menu / command list
 	Permissions []Permission
 	Run         CommandFunc
+}
+
+// Detail renders the full usage guide for this command.
+func (c *Command) Detail(prefix string) string {
+	if prefix == "" {
+		prefix = "."
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "📖 *%s%s*\n%s", prefix, c.Name, c.Description)
+	if len(c.Aliases) > 0 {
+		fmt.Fprintf(&b, "\n\n*Alias:* %s", strings.Join(c.Aliases, ", "))
+	}
+	if c.Usage != "" {
+		fmt.Fprintf(&b, "\n*Cara pakai:* %s%s", prefix, c.Usage)
+	}
+	if c.Example != "" {
+		fmt.Fprintf(&b, "\n*Contoh:* %s%s", prefix, c.Example)
+	}
+	if len(c.Permissions) > 0 {
+		fmt.Fprintf(&b, "\n*Hanya:* %s", permissionText(c.Permissions))
+	}
+	return b.String()
 }
 
 // Default is the global command muxer. Each command registers itself
@@ -31,6 +59,7 @@ type Middleware func(ctx *hc.Ctx) bool
 type Handler struct {
 	mu          sync.RWMutex
 	commands    map[string]*Command
+	order       []*Command // registration order, aliases excluded
 	prefixes    []string
 	middlewares []Middleware
 }
@@ -61,6 +90,9 @@ func (h *Handler) Register(cmds ...*Command) {
 		if cmd.Run == nil {
 			panic(fmt.Sprintf("core: command %q has no Run function", cmd.Name))
 		}
+		if _, exists := h.commands[cmd.Name]; !exists {
+			h.order = append(h.order, cmd)
+		}
 		h.commands[cmd.Name] = cmd
 		for _, alias := range cmd.Aliases {
 			h.commands[alias] = cmd
@@ -68,18 +100,19 @@ func (h *Handler) Register(cmds ...*Command) {
 	}
 }
 
+// Get returns the command registered under name or one of its aliases.
+func (h *Handler) Get(name string) *Command {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.commands[strings.ToLower(strings.TrimSpace(name))]
+}
+
+// GetCommands returns every registered command in registration order, hidden
+// ones included (listCommand is skipped by the help menu itself).
 func (h *Handler) GetCommands() []*Command {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	seen := make(map[string]bool)
-	var result []*Command
-	for _, cmd := range h.commands {
-		if !seen[cmd.Name] {
-			seen[cmd.Name] = true
-			result = append(result, cmd)
-		}
-	}
-	return result
+	return append([]*Command(nil), h.order...)
 }
 
 func (h *Handler) EventHandler(client *whatsmeow.Client) func(any) {
@@ -116,15 +149,20 @@ func (h *Handler) processMessage(client *whatsmeow.Client, evt *events.Message) 
 		return
 	}
 
-	h.mu.RLock()
-	command, exists := h.commands[cmd]
-	h.mu.RUnlock()
-	if !exists {
+	command := h.Get(cmd)
+	if command == nil {
+		// Only answer something that reads like a command, so ordinary text
+		// such as ".5 menit lagi" does not get a reply.
+		if looksLikeCommand(cmd) {
+			sendText(client, evt, fmt.Sprintf("❓ Perintah *%s* tidak dikenal.\n\nKetik %shelp untuk melihat daftar perintah.", cmd, prefix))
+		}
 		return
 	}
 
+	ctx.SetCommandInfo(command.Detail(prefix))
+
 	if msg := CheckCommandPermissions(command, evt); msg != "" {
-		sendPermissionDenied(client, evt, msg)
+		sendText(client, evt, msg)
 		return
 	}
 
@@ -147,6 +185,27 @@ func parseCommand(text string, prefixes []string) (prefix, cmd string, args []st
 		}
 	}
 	return
+}
+
+// IsCommand reports whether text starts with a command prefix followed by a word.
+func (h *Handler) IsCommand(text string) bool {
+	_, _, _, ok := parseCommand(text, h.prefixes)
+	return ok
+}
+
+// looksLikeCommand filters out punctuation ("..") and numeric shorthand
+// (".5 menit") so only a word-shaped prefix token is treated as a command.
+func looksLikeCommand(name string) bool {
+	if utf8.RuneCountInString(name) < 2 {
+		return false
+	}
+	hasLetter := false
+	for _, r := range name {
+		if unicode.IsLetter(r) {
+			hasLetter = true
+		}
+	}
+	return hasLetter
 }
 
 func formatSenderInfo(evt *events.Message) string {

@@ -1,7 +1,6 @@
 package download
 
 import (
-	"fmt"
 	"regexp"
 
 	"neo/api"
@@ -10,11 +9,7 @@ import (
 	"neo/helper"
 )
 
-type facebookResult struct {
-	HD        string `json:"hd"`
-	SD        string `json:"sd"`
-	Thumbnail string `json:"thumbnail"`
-}
+var fbURLRegex = regexp.MustCompile(`(?i)(?:facebook\.com|fb\.com|fb\.watch)\/(?:share\/[pr]\/|reel\/|watch\/?\?v=|.*\/videos\/)?([a-zA-Z0-9_\-]+)`)
 
 func init() { core.Default.Register(Facebook) }
 
@@ -22,42 +17,32 @@ var Facebook = &core.Command{
 	Name:        "facebook",
 	Aliases:     []string{"fb"},
 	Category:    "download",
-	Description: "Download Facebook video",
+	Description: "Mengunduh video atau audio Facebook",
+	Usage:       "fb <link facebook>",
+	Example:     "fb https://www.facebook.com/reel/10153231379946729",
 	Run: func(ctx *hc.Ctx) {
 		url := ctx.Arg(0)
 		if url == "" {
-			ctx.Reply("Usage: !fb <url>")
+			ctx.Usage("Link Facebook belum dikirim.")
+			return
+		}
+		if !fbURLRegex.MatchString(url) {
+			ctx.Usage("Link Facebook tidak valid: " + url)
 			return
 		}
 
-		fbRegex := regexp.MustCompile(`(?i)(?:facebook\.com|fb\.com|fb\.watch)\/(?:share\/[pr]\/|reel\/|watch\/?\?v=|.*\/videos\/)?([a-zA-Z0-9_\-]+)`)
-		if !fbRegex.MatchString(url) {
-			ctx.Reply("Invalid Facebook URL")
-			return
-		}
-
-		ctx.Send("Downloading...")
-		var res facebookResult
+		ctx.Send("🔎 Mengambil daftar format...")
+		var res api.YtDownloadResult
 		if err := api.Default().Get("/fb", map[string]string{"url": url}, &res); err != nil {
-			ctx.Reply(fmt.Sprintf("Failed to fetch: %v", err))
+			ctx.Reply("❌ Gagal mengambil data video: " + err.Error())
 			return
 		}
 
-		downloadURL := res.HD
-		if downloadURL == "" {
-			downloadURL = res.SD
-		}
-		if downloadURL == "" {
-			ctx.Reply("No video found")
+		if len(res.VideoFormats)+len(res.AudioFormats) == 0 {
+			ctx.Reply("❌ Video tidak ditemukan. Pastikan postingan bisa diakses publik.")
 			return
 		}
 
-		data, mime, err := api.Download(downloadURL)
-		if err != nil {
-			ctx.Reply(fmt.Sprintf("Download failed: %v", err))
-			return
-		}
-
-		helper.SendMedia(ctx, data, mime, "")
+		helper.SendFormatPicker(ctx, &res)
 	},
 }

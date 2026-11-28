@@ -1,27 +1,29 @@
 package helper
 
 import (
-	"bytes"
-	"os/exec"
+	"fmt"
 	"strings"
 
+	"neo/api"
 	hc "neo/context"
+
+	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
 )
 
 func ConvertToMP3(data []byte) ([]byte, error) {
-	cmd := exec.Command("ffmpeg", "-i", "pipe:0", "-f", "mp3", "-ab", "128k", "pipe:1")
-	cmd.Stdin = bytes.NewReader(data)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
+	out, err := runFFmpeg(data, "-f", "mp3", "-ab", "128k", "pipe:1")
+	if err != nil {
 		return nil, err
 	}
-	return out.Bytes(), nil
+	return out, nil
 }
 
+// SendMedia uploads data as the WhatsApp media type matching its MIME type.
+// WhatsApp only plays mp4/3gp video and mp4/ogg/mp3 audio; other containers are
+// sent as a document instead of failing to render.
 func SendMedia(ctx *hc.Ctx, data []byte, mime, caption string) {
 	switch {
-	case strings.HasPrefix(mime, "video/mp4"):
+	case strings.HasPrefix(mime, "video/mp4"), strings.HasPrefix(mime, "video/3gpp"):
 		ctx.SendVideo(data, caption)
 	case strings.HasPrefix(mime, "image/"):
 		ctx.SendImage(data, caption)
@@ -59,4 +61,77 @@ func extByMIME(mime string) string {
 	default:
 		return ".bin"
 	}
+}
+
+// FormatList renders the format picker text shared by YouTube and Facebook.
+func FormatList(res *api.YtDownloadResult) string {
+	var b strings.Builder
+	b.WriteString("🎬 *" + res.Title + "*\n")
+	b.WriteString("\n*Video*\n")
+	for _, f := range res.VideoFormats {
+		if f.URL != "" {
+			fmt.Fprintf(&b, "• %s — %s %s (%s)\n", f.FormatID, f.Resolution, f.Ext, FormatSize(f.Filesize))
+		}
+	}
+	b.WriteString("\n*Audio*\n")
+	for _, f := range res.AudioFormats {
+		if f.URL != "" {
+			fmt.Fprintf(&b, "• %s — %s (%s)\n", f.FormatID, f.Ext, FormatSize(f.Filesize))
+		}
+	}
+	b.WriteString("\nBalas pesan ini dengan kode format, contoh: *18*")
+	return b.String()
+}
+
+func FormatSize(bytes int64) string {
+	if bytes <= 0 {
+		return "? MB"
+	}
+	if bytes < 1024*1024 {
+		return fmt.Sprintf("%d KB", bytes/1024)
+	}
+	return fmt.Sprintf("%.1f MB", float64(bytes)/(1024*1024))
+}
+
+// SendFormatPicker sends the video thumbnail plus the format list and remembers
+// the result for this sender. Falls back to a text list if the image cannot be
+// downloaded or uploaded — without the list the format codes are unknowable.
+func SendFormatPicker(ctx *hc.Ctx, res *api.YtDownloadResult) {
+	api.SetFormats(ctx.ChatJID().String(), ctx.SenderJID().String(), res)
+
+	caption := FormatList(res)
+	if res.Thumbnail != "" {
+		if thumb, _, err := api.Download(res.Thumbnail); err == nil {
+			if img, err := ctx.UploadImage(thumb, caption); err == nil {
+				ctx.SendMessage(&waE2E.Message{ImageMessage: img})
+				return
+			}
+		}
+	}
+	ctx.Send(caption)
+}
+
+// SendSelectedFormat downloads and sends the format the user picked.
+func SendSelectedFormat(ctx *hc.Ctx, res *api.YtDownloadResult, formatID, caption string) {
+	f, isAudio, ok := res.Find(formatID)
+	if !ok {
+		ctx.Reply("❌ Format *" + formatID + "* tidak tersedia. Balas daftar format dengan kode yang ada.")
+		return
+	}
+
+	ctx.Send("📥 Mengunduh format " + formatID + "...")
+	data, mime, err := api.Download(f.URL)
+	if err != nil {
+		ctx.Reply("❌ Gagal mengunduh: " + err.Error())
+		return
+	}
+
+	// Audio from googlevideo is fragmented MP4/DASH; convert it so WhatsApp can play it.
+	if isAudio && strings.Contains(f.URL, "googlevideo.com") {
+		if mp3, err := ConvertToMP3(data); err == nil {
+			data, mime = mp3, "audio/mpeg"
+		}
+	}
+
+	SendMedia(ctx, data, mime, caption)
 }

@@ -39,11 +39,11 @@ func main() {
 	vips.Startup(nil)
 	defer vips.Shutdown()
 
-	go func() {
-		database.InitDB(os.Getenv("SQLITE_PATH"))
-		database.AutoMigrate()
-		group.LoadCache()
-	}()
+	// Synchronous: filters are read from memory by a middleware that can run
+	// as soon as the first message arrives, so the cache must be warm first.
+	database.InitDB(os.Getenv("SQLITE_PATH"))
+	database.AutoMigrate()
+	group.LoadCache()
 
 	dbLog := waLog.Stdout("Database", "DEBUG", true)
 	ctx := context.Background()

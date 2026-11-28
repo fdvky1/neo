@@ -9,6 +9,19 @@ import (
 	"github.com/davidbyttow/govips/v2/vips"
 )
 
+// runFFmpeg runs ffmpeg reading from stdin; extra args select the output format.
+func runFFmpeg(in []byte, args ...string) ([]byte, error) {
+	cmd := exec.Command("ffmpeg", append([]string{"-hide_banner", "-loglevel", "error", "-i", "pipe:0"}, args...)...)
+	cmd.Stdin = bytes.NewReader(in)
+	var out, stderr bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("ffmpeg failed: %w, stderr: %s", err, stderr.String())
+	}
+	return out.Bytes(), nil
+}
+
 func ConvertImageToWebp(imgData []byte) ([]byte, error) {
 	// Shrink on load: libvips decodes JPEG at reduced scale instead of full resolution.
 	img, err := vips.NewThumbnailWithSizeFromBuffer(imgData, 512, 512, vips.InterestingNone, vips.SizeBoth)
@@ -51,19 +64,12 @@ func ConvertImageToWebp(imgData []byte) ([]byte, error) {
 }
 
 func ConvertAudioToOgg(audioData []byte) ([]byte, uint32, error) {
-	ffmpegCmd := exec.Command("ffmpeg",
-		"-hide_banner", "-loglevel", "error",
-		"-i", "pipe:0", "-vn", "-ac", "1", "-ar", "48000",
-		"-t", "15",
+	out, err := runFFmpeg(audioData,
+		"-vn", "-ac", "1", "-ar", "48000", "-t", "15",
 		"-c:a", "libopus", "-b:a", "32k", "-f", "ogg", "pipe:1",
 	)
-	ffmpegCmd.Stdin = bytes.NewReader(audioData)
-	var outBuf bytes.Buffer
-	var stderr bytes.Buffer
-	ffmpegCmd.Stdout = &outBuf
-	ffmpegCmd.Stderr = &stderr
-	if err := ffmpegCmd.Run(); err != nil {
-		return nil, 0, fmt.Errorf("ffmpeg audio convert failed: %w, stderr: %s", err, stderr.String())
+	if err != nil {
+		return nil, 0, fmt.Errorf("audio convert: %w", err)
 	}
 
 	tmp, err := os.CreateTemp("", "audio-sticker-*.ogg")
@@ -71,7 +77,7 @@ func ConvertAudioToOgg(audioData []byte) ([]byte, uint32, error) {
 		return nil, 0, fmt.Errorf("create audio probe file: %w", err)
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(outBuf.Bytes()); err != nil {
+	if _, err := tmp.Write(out); err != nil {
 		tmp.Close()
 		return nil, 0, fmt.Errorf("write audio probe file: %w", err)
 	}
@@ -89,7 +95,7 @@ func ConvertAudioToOgg(audioData []byte) ([]byte, uint32, error) {
 	if _, err := fmt.Sscanf(duration.String(), "%f", &seconds); err != nil || seconds <= 0 {
 		return nil, 0, fmt.Errorf("invalid audio duration %q", duration.String())
 	}
-	return outBuf.Bytes(), uint32(seconds + 0.5), nil
+	return out, uint32(seconds + 0.5), nil
 }
 
 // MaxStickerSize is the WhatsApp sticker limit that freezes oversized stickers.
@@ -111,10 +117,8 @@ func ConvertVideoToWebp(vidData []byte) ([]byte, error) {
 }
 
 func convertVideoToWebp(vidData []byte, quality int) ([]byte, error) {
-	ffmpegCmd := exec.Command("ffmpeg",
-		"-y", "-hide_banner", "-loglevel", "error",
-		"-threads", "0",
-		"-i", "pipe:0",
+	return runFFmpeg(vidData,
+		"-y", "-threads", "0",
 		"-ss", "00:00:00", "-t", "00:00:15",
 		"-vcodec", "libwebp",
 		"-vf", "fps=10,scale=512:512:flags=bicubic:force_original_aspect_ratio=increase,crop=512:512,setsar=1",
@@ -124,16 +128,4 @@ func convertVideoToWebp(vidData []byte, quality int) ([]byte, error) {
 		"-an",
 		"-f", "webp", "pipe:1",
 	)
-
-	ffmpegCmd.Stdin = bytes.NewReader(vidData)
-	var outBuf bytes.Buffer
-	var stderr bytes.Buffer
-	ffmpegCmd.Stdout = &outBuf
-	ffmpegCmd.Stderr = &stderr
-
-	if err := ffmpegCmd.Run(); err != nil {
-		return nil, fmt.Errorf("ffmpeg direct convert failed: %w, stderr: %s", err, stderr.String())
-	}
-
-	return outBuf.Bytes(), nil
 }

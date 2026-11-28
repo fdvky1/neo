@@ -9,6 +9,8 @@ import (
 	"neo/core"
 )
 
+var ttURLRegex = regexp.MustCompile(`(?i)^https?://(?:[\w-]+\.)?tiktok\.com(?:/.*)?$`)
+
 type tiktokResult struct {
 	Description string   `json:"description"`
 	ImageURL    []string `json:"image_url"`
@@ -22,49 +24,51 @@ var TikTok = &core.Command{
 	Name:        "tiktok",
 	Aliases:     []string{"tt", "tk"},
 	Category:    "download",
-	Description: "Download TikTok video",
+	Description: "Mengunduh video atau foto TikTok tanpa watermark",
+	Usage:       "tiktok <link tiktok>",
+	Example:     "tiktok https://www.tiktok.com/@username/video/1234567890",
 	Run: func(ctx *hc.Ctx) {
 		url := ctx.Arg(0)
 		if url == "" {
-			ctx.Reply("Usage: !tiktok <url>")
+			ctx.Usage("Link TikTok belum dikirim.")
+			return
+		}
+		if !ttURLRegex.MatchString(url) {
+			ctx.Usage("Link TikTok tidak valid: " + url)
 			return
 		}
 
-		ttRegex := regexp.MustCompile(`(?i)^https?://(?:[\w-]+\.)?tiktok\.com(?:/.*)?$`)
-		if !ttRegex.MatchString(url) {
-			ctx.Reply("Invalid TikTok URL")
-			return
-		}
-
-		ctx.Send("Downloading...")
+		ctx.Send("🔎 Mengambil media...")
 		var res tiktokResult
 		if err := api.Default().Get("/tiktok", map[string]string{"url": url}, &res); err != nil {
-			ctx.Reply(fmt.Sprintf("Failed to fetch: %v", err))
+			ctx.Reply("❌ Gagal mengambil media: " + err.Error())
 			return
 		}
 
-		caption := fmt.Sprintf("@%s\n%s", res.Username, res.Description)
-		if len(res.VideoURL) > 0 {
+		caption := "@" + res.Username
+		if res.Description != "" {
+			caption += "\n" + res.Description
+		}
+
+		switch {
+		case len(res.VideoURL) > 0:
 			data, _, err := api.Download(res.VideoURL[0])
 			if err != nil {
-				ctx.Reply(fmt.Sprintf("Download failed: %v", err))
+				ctx.Reply("❌ Gagal mengunduh video: " + err.Error())
 				return
 			}
 			ctx.SendVideo(data, caption)
-		} else if len(res.ImageURL) > 0 {
-			go func() {
-				for _, imgURL := range res.ImageURL {
-					data, _, err := api.Download(imgURL)
-					if err != nil {
-						ctx.Reply(fmt.Sprintf("Download failed: %v", err))
-						return
-					}
-					ctx.SendImage(data, caption)
+		case len(res.ImageURL) > 0:
+			for i, imgURL := range res.ImageURL {
+				data, _, err := api.Download(imgURL)
+				if err != nil {
+					ctx.Reply(fmt.Sprintf("❌ Gagal mengunduh foto %d: %v", i+1, err))
+					return
 				}
-			}()
-		} else {
-			ctx.Reply("No media found")
-			return
+				ctx.SendImage(data, caption)
+			}
+		default:
+			ctx.Reply("❌ Tidak ada media yang bisa diunduh untuk link ini.")
 		}
 	},
 }

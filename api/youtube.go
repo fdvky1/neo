@@ -5,11 +5,11 @@ import (
 	"time"
 )
 
+// YtFormat is one selectable download format from /yt/query or /fb.
 type YtFormat struct {
 	Ext        string `json:"ext"`
-	Filesize   int    `json:"filesize"`
+	Filesize   int64  `json:"filesize"`
 	FormatID   string `json:"formatId"`
-	HasAudio   bool   `json:"hasAudio"`
 	Resolution string `json:"resolution"`
 	URL        string `json:"url"`
 }
@@ -22,107 +22,72 @@ type YtDownloadResult struct {
 	VideoID      string     `json:"videoId"`
 }
 
-const ytCacheTTL = 10 * time.Minute
+// Find returns the format with the given ID. Audio formats are only
+// considered when no video format matches.
+func (r *YtDownloadResult) Find(formatID string) (YtFormat, bool, bool) {
+	for _, f := range r.VideoFormats {
+		if f.FormatID == formatID && f.URL != "" {
+			return f, false, true
+		}
+	}
+	for _, f := range r.AudioFormats {
+		if f.FormatID == formatID && f.URL != "" {
+			return f, true, true
+		}
+	}
+	return YtFormat{}, false, false
+}
 
-type ytCacheEntry struct {
+// HasFormatID reports whether formatID is downloadable.
+func (r *YtDownloadResult) HasFormatID(formatID string) bool {
+	_, _, ok := r.Find(formatID)
+	return ok
+}
+
+const formatSessionTTL = 10 * time.Minute
+
+type formatSession struct {
 	result    *YtDownloadResult
 	expiresAt time.Time
 }
 
 var (
-	ytMu    sync.Mutex
-	ytCache = map[string]ytCacheEntry{}
+	sessionMu      sync.Mutex
+	formatSessions = map[string]formatSession{}
 )
 
-func GetYtCache(messageID string) (*YtDownloadResult, bool) {
-	ytMu.Lock()
-	defer ytMu.Unlock()
+func sessionKey(chatID, senderID string) string { return chatID + "|" + senderID }
 
-	entry, ok := ytCache[messageID]
+// SetFormats remembers a picker result for a user, so their next reply with
+// a format ID can be resolved without tracking the picker message ID.
+func SetFormats(chatID, senderID string, result *YtDownloadResult) {
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
+
+	now := time.Now()
+	for key, s := range formatSessions {
+		if now.After(s.expiresAt) {
+			delete(formatSessions, key)
+		}
+	}
+	formatSessions[sessionKey(chatID, senderID)] = formatSession{
+		result:    result,
+		expiresAt: now.Add(formatSessionTTL),
+	}
+}
+
+func GetFormats(chatID, senderID string) (*YtDownloadResult, bool) {
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
+
+	key := sessionKey(chatID, senderID)
+	s, ok := formatSessions[key]
 	if !ok {
 		return nil, false
 	}
-	if time.Now().After(entry.expiresAt) {
-		delete(ytCache, messageID)
+	if time.Now().After(s.expiresAt) {
+		delete(formatSessions, key)
 		return nil, false
 	}
-	return entry.result, true
+	return s.result, true
 }
-
-func SetYtCache(messageID string, result *YtDownloadResult) {
-	ytMu.Lock()
-	defer ytMu.Unlock()
-
-	now := time.Now()
-	for id, entry := range ytCache {
-		if now.After(entry.expiresAt) {
-			delete(ytCache, id)
-		}
-	}
-	ytCache[messageID] = ytCacheEntry{
-		result:    result,
-		expiresAt: now.Add(ytCacheTTL),
-	}
-}
-
-func HasFormatID(res *YtDownloadResult, formatID string) bool {
-	for _, f := range res.VideoFormats {
-		if f.FormatID == formatID && f.URL != "" {
-			return true
-		}
-	}
-	for _, f := range res.AudioFormats {
-		if f.FormatID == formatID && f.URL != "" {
-			return true
-		}
-	}
-	return false
-}
-
-// func DownloadRemuxedMP4(rawURL string) ([]byte, error) {
-// 	if _, err := exec.LookPath("ffmpeg"); err != nil {
-// 		return nil, fmt.Errorf("ffmpeg not found: %w", err)
-// 	}
-
-// 	data, mime, err := Download(rawURL)
-// 	if err != nil {
-// 		return nil, err
-// 	}
-
-// 	if !strings.HasPrefix(mime, "video/mp4") {
-// 		return data, nil
-// 	}
-
-// 	// TEST: set YT_NO_REMUX=1 to skip ffmpeg and use raw API output
-// 	if os.Getenv("YT_NO_REMUX") != "" {
-// 		return data, nil
-// 	}
-
-// 	out, err := os.CreateTemp("", "yt-out-*.mp4")
-// 	if err != nil {
-// 		return nil, fmt.Errorf("temp file: %w", err)
-// 	}
-// 	outPath := out.Name()
-// 	out.Close()
-// 	defer os.Remove(outPath)
-
-// 	cmdCtx, cancelCmd := context.WithTimeout(context.Background(), 5*time.Minute)
-// 	defer cancelCmd()
-
-// 	cmd := exec.CommandContext(cmdCtx, "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-// 		"-i", "pipe:0", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", outPath)
-// 	cmd.Stdin = bytes.NewReader(data)
-// 	if output, err := cmd.CombinedOutput(); err != nil {
-// 		return nil, fmt.Errorf("ffmpeg remux: %w: %s", err, strings.TrimSpace(string(output)))
-// 	}
-
-// 	info, err := os.Stat(outPath)
-// 	if err != nil {
-// 		return nil, fmt.Errorf("stat remuxed file: %w", err)
-// 	}
-// 	if info.Size() > MaxDownloadBytes {
-// 		return nil, fmt.Errorf("remuxed file too large: %d bytes", info.Size())
-// 	}
-
-// 	return os.ReadFile(outPath)
-// }

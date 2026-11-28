@@ -9,27 +9,26 @@ import (
 )
 
 func (c *Ctx) Download() ([]byte, error) {
-	msg := getDownloadable(c.message)
-	if msg == nil {
-		return nil, fmt.Errorf("message has no downloadable media")
-	}
-	return c.client.Download(stdctx.Background(), msg)
+	return c.download(c.message)
 }
 
 func (c *Ctx) DownloadQuoted() ([]byte, error) {
-	quoted := GetQuotedMessage(c.event.Message)
-	if quoted == nil {
-		return nil, fmt.Errorf("no quoted message")
+	if quoted := GetQuotedMessage(c.event.Message); quoted != nil {
+		return c.download(quoted)
 	}
-	msg := getDownloadable(quoted)
-	if msg == nil {
-		return nil, fmt.Errorf("quoted message has no downloadable media")
-	}
-	return c.client.Download(stdctx.Background(), msg)
+	return nil, fmt.Errorf("tidak ada pesan yang dibalas")
 }
 
 func (c *Ctx) DownloadMessage(msg whatsmeow.DownloadableMessage) ([]byte, error) {
 	return c.client.Download(stdctx.Background(), msg)
+}
+
+func (c *Ctx) download(msg *waE2E.Message) ([]byte, error) {
+	media := getDownloadable(msg)
+	if media == nil {
+		return nil, fmt.Errorf("pesan tidak berisi media yang bisa diunduh")
+	}
+	return c.DownloadMessage(media)
 }
 
 func getDownloadable(m *waE2E.Message) whatsmeow.DownloadableMessage {

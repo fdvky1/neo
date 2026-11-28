@@ -6,23 +6,17 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 
 	hc "neo/context"
 	"neo/core"
 	"neo/helper"
 
 	"go.mau.fi/whatsmeow"
-	waTypes "go.mau.fi/whatsmeow/types"
 )
 
-func init() { core.Default.Register(Quote) }
-
-// quoteAPIRequest represents the POST body for the quote-api /generate endpoint.
 type quoteAPIRequest struct {
 	Type            string         `json:"type"`
 	Format          string         `json:"format"`
@@ -70,122 +64,71 @@ type quoteAPIResponse struct {
 	Image string `json:"image"`
 }
 
+func init() { core.Default.Register(Quote) }
+
 var Quote = &core.Command{
 	Name:        "quote",
 	Aliases:     []string{"q", "qc"},
 	Category:    "media",
-	Description: "Generate a quote sticker from text or replied message",
+	Description: "Membuat stiker kutipan dari teks atau pesan yang dibalas",
+	Usage:       "quote <teks> [--img]",
+	Example:     "quote --img (balas pesan)  |  quote halo semua",
 	Run: func(ctx *hc.Ctx) {
 		quoteURL := os.Getenv("QUOTE_URL")
 		if quoteURL == "" {
-			ctx.Reply("QUOTE_URL is not configured")
+			ctx.Reply("⚙️ Fitur quote belum dikonfigurasi (QUOTE_URL kosong).")
 			return
 		}
 
-		args := ctx.Arguments()
 		msg := ctx.Message()
 		quoted := hc.GetQuotedMessage(msg)
-		quotedCtxInfo := hc.GetContextInfo(msg)
+		quotedCtx := hc.GetContextInfo(msg)
 
-		// Parse --img flag from args (accounting for smart dashes from iOS/macOS)
 		sendAsImage := false
-		filteredArgs := make([]string, 0, len(args))
-		for _, a := range args {
-			// Check for normal dashes, en dash, or em dash
+		var words []string
+		for _, a := range ctx.Arguments() {
+			// Smart dashes come from iOS/macOS keyboards.
 			if a == "--img" || a == "-img" || a == "—img" || a == "–img" {
 				sendAsImage = true
-			} else {
-				filteredArgs = append(filteredArgs, a)
+				continue
 			}
+			words = append(words, a)
 		}
 
-		// Text args = everything except --img
-		textArgs := strings.Join(filteredArgs, " ")
-
-		// Determine text: from args or from quoted message
+		textArgs := strings.Join(words, " ")
 		text := textArgs
-		if text == "" && quoted != nil {
+		if text == "" {
 			text = hc.GetQuotedText(quoted)
 		}
-
 		if text == "" {
-			ctx.Reply(fmt.Sprintf("Send command %s%s <text> or reply to a message", ctx.Prefix(), ctx.Cmd()))
+			ctx.Usage("Teks kutipan kosong.")
 			return
 		}
 
-		// hasTextArgs = user actually typed content text (not just --img)
-		hasTextArgs := textArgs != ""
-
-		// Determine the "from" user for the quote bubble
 		senderJID := ctx.SenderJID()
-		senderName := ctx.Event().Info.PushName
+		senderName := hc.SenderName(ctx.Event())
 
-		// Launch concurrent data fetching
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-
-		var quotedSenderJID waTypes.JID
+		quotedSenderJID, hasQuotedSender := hc.ParseJID(quotedCtx.GetParticipant())
 		var quotedSenderName string
-		hasQuotedSender := false
-
-		// 1. Fetch quoted sender name concurrently
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if quoted != nil && quotedCtxInfo != nil && quotedCtxInfo.GetParticipant() != "" {
-				participant := quotedCtxInfo.GetParticipant()
-				jid, ok := hc.ParseJID(participant)
-				if ok {
-					qJID := jid.ToNonAD()
-					qName := hc.GetContactName(ctx.Client(), qJID)
-
-					mu.Lock()
-					quotedSenderJID = qJID
-					quotedSenderName = qName
-					hasQuotedSender = true
-					mu.Unlock()
-				}
-			}
-		}()
-
-		// 2. Resolve main sender name based on quoted status early
-		if senderName == "" {
-			senderName = "+" + senderJID.User
+		if hasQuotedSender {
+			quotedSenderJID = quotedSenderJID.ToNonAD()
+			quotedSenderName = hc.GetContactName(ctx.Client(), quotedSenderJID)
 		}
 
-		wg.Wait() // we need hasQuotedSender for the next step
-
-		if !hasTextArgs && hasQuotedSender {
-			senderJID = quotedSenderJID
-			senderName = quotedSenderName
+		// Replying to someone without typing text quotes that person instead.
+		if textArgs == "" && hasQuotedSender {
+			senderJID, senderName = quotedSenderJID, quotedSenderName
 		}
 
-		// 3. Fetch profile picture concurrently
-		photoObj := quotePhoto{CreateImageLatters: true}
-		wg.Add(1)
-		go func(targetJID waTypes.JID) {
-			defer wg.Done()
-			picInfo, err := ctx.Client().GetProfilePictureInfo(
-				stdctx.Background(),
-				targetJID,
-				&whatsmeow.GetProfilePictureParams{},
-			)
-			if err == nil && picInfo != nil && picInfo.URL != "" {
-				mu.Lock()
-				photoObj.URL = picInfo.URL
-				photoObj.CreateImageLatters = false
-				mu.Unlock()
-			}
-		}(senderJID)
+		photo := quotePhoto{CreateImageLatters: true}
+		if pic, err := ctx.Client().GetProfilePictureInfo(stdctx.Background(), senderJID, &whatsmeow.GetProfilePictureParams{}); err == nil && pic != nil && pic.URL != "" {
+			photo.URL = pic.URL
+			photo.CreateImageLatters = false
+		}
 
-		// Wait for profile picture
-		wg.Wait()
-
-		// Build replyMessage if user typed text AND is replying to a message
 		var replyMsg *quoteReplyMessage
-		if hasTextArgs && quoted != nil && hasQuotedSender {
-			quotedText := hc.GetQuotedText(quoted)
-			if quotedText != "" {
+		if textArgs != "" && hasQuotedSender {
+			if quotedText := hc.GetQuotedText(quoted); quotedText != "" {
 				replyMsg = &quoteReplyMessage{
 					ChatID: quotedSenderJID.User,
 					Name:   quotedSenderName,
@@ -194,13 +137,11 @@ var Quote = &core.Command{
 			}
 		}
 
-		// Determine image dimensions based on text length
 		size := 520
 		if len(text) >= 170 {
 			size = 1024
 		}
 
-		// Build request
 		payload := quoteAPIRequest{
 			Type:            "quote",
 			Format:          "webp",
@@ -208,64 +149,18 @@ var Quote = &core.Command{
 			Width:           size,
 			Height:          size,
 			Scale:           2,
-			Messages: []quoteMessage{
-				{
-					Entities: []any{},
-					Avatar:   true,
-					From: quoteFrom{
-						ID:    senderJID.User,
-						Name:  senderName,
-						Photo: photoObj,
-					},
-					Text:         text,
-					ReplyMessage: replyMsg,
-				},
-			},
+			Messages: []quoteMessage{{
+				Entities:     []any{},
+				Avatar:       true,
+				From:         quoteFrom{ID: senderJID.User, Name: senderName, Photo: photo},
+				Text:         text,
+				ReplyMessage: replyMsg,
+			}},
 		}
 
-		body, err := json.Marshal(payload)
+		imageData, err := callQuoteAPI(quoteURL, payload)
 		if err != nil {
-			ctx.Reply(fmt.Sprintf("Failed to build request: %v", err))
-			return
-		}
-
-		resp, err := http.Post(quoteURL, "application/json", bytes.NewReader(body))
-		if err != nil {
-			ctx.Reply(fmt.Sprintf("Failed to call quote API: %v", err))
-			return
-		}
-		defer resp.Body.Close()
-
-		respBody, err := io.ReadAll(resp.Body)
-		if err != nil {
-			ctx.Reply(fmt.Sprintf("Failed to read response: %v", err))
-			return
-		}
-
-		if resp.StatusCode != http.StatusOK {
-			ctx.Reply(fmt.Sprintf("Quote API error (%d): %s", resp.StatusCode, string(respBody)))
-			return
-		}
-
-		var apiResp quoteAPIResponse
-		if err := json.Unmarshal(respBody, &apiResp); err != nil {
-			ctx.Reply(fmt.Sprintf("Failed to parse response: %v", err))
-			return
-		}
-
-		// The API may return image in result.image or directly in image
-		imageB64 := apiResp.Result.Image
-		if imageB64 == "" {
-			imageB64 = apiResp.Image
-		}
-		if imageB64 == "" {
-			ctx.Reply("Quote API returned empty image")
-			return
-		}
-
-		imageData, err := base64.StdEncoding.DecodeString(imageB64)
-		if err != nil {
-			ctx.Reply(fmt.Sprintf("Failed to decode image: %v", err))
+			ctx.Reply("❌ " + err.Error())
 			return
 		}
 
@@ -274,13 +169,43 @@ var Quote = &core.Command{
 			return
 		}
 
-		// Default: send as sticker with EXIF
 		stickerData, err := helper.InjectExif(imageData, "Quote", "Bot")
 		if err != nil {
-			// Fallback: send raw webp as sticker
-			ctx.SendSticker(imageData)
+			ctx.SendSticker(imageData) // raw webp still works as a sticker
 			return
 		}
 		ctx.SendSticker(stickerData)
 	},
+}
+
+func callQuoteAPI(quoteURL string, payload quoteAPIRequest) ([]byte, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("gagal menyiapkan permintaan: %w", err)
+	}
+
+	resp, err := http.Post(quoteURL, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("gagal menghubungi layanan quote: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var out quoteAPIResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, fmt.Errorf("layanan quote membalas tidak valid (%d): %w", resp.StatusCode, err)
+	}
+
+	imageB64 := out.Result.Image
+	if imageB64 == "" {
+		imageB64 = out.Image
+	}
+	if imageB64 == "" {
+		return nil, fmt.Errorf("layanan quote tidak mengembalikan gambar (%d)", resp.StatusCode)
+	}
+
+	imageData, err := base64.StdEncoding.DecodeString(imageB64)
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca gambar dari layanan quote: %w", err)
+	}
+	return imageData, nil
 }

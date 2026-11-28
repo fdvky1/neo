@@ -17,12 +17,8 @@ import (
 func (c *Ctx) Reply(text string) {
 	msg := &waE2E.Message{
 		ExtendedTextMessage: &waE2E.ExtendedTextMessage{
-			Text: proto.String(text),
-			ContextInfo: &waE2E.ContextInfo{
-				StanzaID:      &c.event.Info.ID,
-				Participant:   proto.String(c.event.Info.Sender.String()),
-				QuotedMessage: c.event.Message,
-			},
+			Text:        proto.String(text),
+			ContextInfo: WithReply(c.event),
 		},
 	}
 	c.client.SendMessage(stdctx.Background(), c.event.Info.Chat, msg)
