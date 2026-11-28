@@ -100,8 +100,10 @@ func SendFormatPicker(ctx *hc.Ctx, res *api.YtDownloadResult) {
 	api.SetFormats(ctx.ChatJID().String(), ctx.SenderJID().String(), res)
 
 	caption := FormatList(res)
-	if res.Thumbnail != "" {
-		if thumb, _, err := api.Download(res.Thumbnail); err == nil {
+	// The API thumbnail is WebP (invisible in the mobile app); the same video
+	// as JPEG is at i.ytimg.com/vi/<id>/hqdefault.jpg.
+	if res.VideoID != "" {
+		if thumb, _, err := api.Download("https://i.ytimg.com/vi/" + res.VideoID + "/hqdefault.jpg"); err == nil {
 			if img, err := ctx.UploadImage(thumb, caption); err == nil {
 				ctx.SendMessage(&waE2E.Message{ImageMessage: img})
 				return

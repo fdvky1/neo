@@ -22,7 +22,8 @@ type Command struct {
 	Category    string
 	Usage       string
 	Example     string
-	Hidden      bool // omitted from the help menu / command list
+	Guide       string // extra plain-language notes appended to Detail
+	Hidden      bool   // omitted from the help menu / command list
 	Permissions []Permission
 	Run         CommandFunc
 }
@@ -46,6 +47,9 @@ func (c *Command) Detail(prefix string) string {
 	}
 	if len(c.Permissions) > 0 {
 		fmt.Fprintf(&b, "\n*Hanya:* %s", permissionText(c.Permissions))
+	}
+	if c.Guide != "" {
+		fmt.Fprintf(&b, "\n\n%s", c.Guide)
 	}
 	return b.String()
 }

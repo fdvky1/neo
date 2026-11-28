@@ -28,7 +28,7 @@ var Instagram = &core.Command{
 	Category:    "download",
 	Description: "Mengunduh foto atau video Instagram",
 	Usage:       "ig <link instagram>",
-	Example:     "ig https://www.instagram.com/p/Cq2s0YcJ8pX/",
+	Example:     "ig https://www.instagram.com/p/CbBjBXhPYx-/",
 	Run: func(ctx *hc.Ctx) {
 		url := ctx.Arg(0)
 		if url == "" {
