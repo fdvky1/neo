@@ -16,7 +16,7 @@ var Game2048 = &core.Command{
 	Category:    "minigame",
 	Description: "Play 2048 in WhatsApp",
 	Run: func(ctx *hc.Ctx) {
-		htmlBytes, err := os.ReadFile("cmds/minigame/2048.html")
+		htmlBytes, err := os.ReadFile("games/2048.html")
 		if err != nil {
 			ctx.Reply(fmt.Sprintf("Failed to read HTML file: %v", err))
 			return

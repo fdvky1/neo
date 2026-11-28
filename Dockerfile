@@ -27,6 +27,7 @@ WORKDIR /app
 
 # Copy the binary from the build stage
 COPY --from=build /app/neo .
+COPY --from=build /app/games .
 
 # Command to run the application
 CMD ["./neo"]

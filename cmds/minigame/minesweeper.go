@@ -16,7 +16,7 @@ var Minesweeper = &core.Command{
 	Category:    "minigame",
 	Description: "Play Minesweeper in WhatsApp",
 	Run: func(ctx *hc.Ctx) {
-		htmlBytes, err := os.ReadFile("cmds/minigame/minesweeper.html")
+		htmlBytes, err := os.ReadFile("games/minesweeper.html")
 		if err != nil {
 			ctx.Reply(fmt.Sprintf("Failed to read HTML file: %v", err))
 			return

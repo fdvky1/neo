@@ -16,7 +16,7 @@ var Tetris = &core.Command{
 	Category:    "minigame",
 	Description: "Play Tetris in WhatsApp",
 	Run: func(ctx *hc.Ctx) {
-		htmlBytes, err := os.ReadFile("cmds/minigame/tetris.html")
+		htmlBytes, err := os.ReadFile("games/tetris.html")
 		if err != nil {
 			ctx.Reply(fmt.Sprintf("Failed to read HTML file: %v", err))
 			return
