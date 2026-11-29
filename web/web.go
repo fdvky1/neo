@@ -19,9 +19,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/routine"
 	"github.com/pocketbase/pocketbase/tools/subscriptions"
-	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/appstate"
-	waBinary "go.mau.fi/whatsmeow/binary"
 	"go.mau.fi/whatsmeow/types"
 )
 
@@ -189,19 +187,13 @@ func setPhoto(e *core.RequestEvent) error {
 		return e.BadRequestError(err.Error(), nil)
 	}
 
-	// shortcut: whatsmeow has no SetProfilePhoto; this mirrors SetGroupPhoto's
-	// raw IQ for the bot's own JID. Upgrade when the library exposes one.
-	if _, err := b.Client().DangerousInternals().SendIQ(e.Request.Context(), whatsmeow.DangerousInfoQuery{
-		Namespace: "w:profile:picture",
-		Type:      "set",
-		To:        types.ServerJID,
-		Target:    b.Client().Store.ID.ToNonAD(),
-		Content: []waBinary.Node{{
-			Tag:     "picture",
-			Attrs:   waBinary.Attrs{"type": "image"},
-			Content: jpeg,
-		}},
-	}); err != nil {
+	// An empty JID makes whatsmeow omit the target attribute, which is what the
+	// account's own photo needs. With a target (our own JID) the server never
+	// answers and the IQ hangs until its 75s timeout.
+	//
+	// shortcut: the request is still open-ended; if the server ever stops
+	// answering, give this IQ a shorter Timeout instead of waiting 75s.
+	if _, err := b.Client().SetGroupPhoto(e.Request.Context(), types.EmptyJID, jpeg); err != nil {
 		return e.BadRequestError("set photo: "+err.Error(), nil)
 	}
 	return e.JSON(http.StatusOK, b.State())

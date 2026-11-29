@@ -166,15 +166,19 @@ app.routes.superuserOnly("#/bot", () => {
                 body,
             });
             const payload = await res.json().catch(() => ({}));
-            if (!res.ok) throw payload;
+            // checkApiError only understands Error instances; a bare object
+            // would be logged to the console and show nothing to the user.
+            if (!res.ok) throw new Error(payload.message || res.statusText);
             applyState(payload);
             data.photo = null;
             document.getElementById("botPhoto").value = "";
             app.toasts.success("Profile picture updated.");
         } catch (err) {
             app.checkApiError(err);
+        } finally {
+            // always clear the spinner, even if the request hangs and aborts
+            data.busy = "";
         }
-        data.busy = "";
     }
 
     let unsubscribe;
