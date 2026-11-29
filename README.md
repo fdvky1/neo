@@ -99,7 +99,7 @@ process starts (Docker Compose reads it too). See `.env.example`.
 | `PB_ADMIN_PASSWORD` | empty | Password for that superuser |
 | `MONO_BASEURL` | `https://mono.fdvky.me/api/v1` | Backend for the download commands |
 | `MONO_API_KEY` | empty | Key for that backend — see below |
-| `QUOTE_URL` | empty | Quote renderer; `/quote` reports "not configured" without it |
+| `QUOTE_URL` | empty | Quote renderer URL — see below |
 | `STICKER_NAME` | `Bot` | Default sticker pack name |
 | `STICKER_PUBLISHER` | `Bot` | Default sticker publisher |
 
@@ -113,6 +113,13 @@ through [mono.fdvky.me](https://mono.fdvky.me/). Create an account there, copy
 the API key from your account page (or regenerate it), and put it in
 `MONO_API_KEY`. Without a key those four commands fail; everything else
 (`/ping`, `/sticker`, `/quote`, `/filter`, `/help`) works without it.
+
+### Running quote-api
+
+[LyoSU/quote-api](https://github.com/LyoSU/quote-api) serves `/quote`. Set
+`QUOTE_URL` to its `/generate` endpoint, e.g.
+`http://quote-api:3000/generate`. Leave it empty and `/quote` replies that the
+feature is not configured.
 
 ## Build from source
 
