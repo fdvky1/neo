@@ -118,3 +118,33 @@ func TestConvertImageToWebp(t *testing.T) {
 		t.Fatalf("want 512x512 canvas, got %dx%d", check.Width(), check.Height())
 	}
 }
+
+func TestConvertToProfileJpeg(t *testing.T) {
+	// Wide image: must be centre-cropped and scaled up to a 640x640 JPEG.
+	src, err := vips.Black(1200, 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	png, _, err := src.ExportPng(nil)
+	src.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := ConvertToProfileJpeg(png)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(out, []byte{0xff, 0xd8, 0xff}) {
+		t.Fatalf("output is not jpeg: % x", out[:4])
+	}
+
+	check, err := vips.NewImageFromBuffer(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer check.Close()
+	if check.Width() != 640 || check.Height() != 640 {
+		t.Fatalf("want 640x640, got %dx%d", check.Width(), check.Height())
+	}
+}

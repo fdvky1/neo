@@ -1,0 +1,212 @@
+// Package web adds a "Bot" page to PocketBase's admin UI: connection state,
+// pairing QR, and the bot's own profile (name, status text, photo).
+package web
+
+import (
+	"embed"
+	"encoding/json/v2"
+	"io"
+	"io/fs"
+	"net/http"
+	"strings"
+
+	"neo/bot"
+	"neo/helper"
+
+	"github.com/pocketbase/pocketbase/apis"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/routine"
+	"github.com/pocketbase/pocketbase/tools/subscriptions"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/appstate"
+	waBinary "go.mau.fi/whatsmeow/binary"
+	"go.mau.fi/whatsmeow/types"
+)
+
+//go:embed ui
+var uiFS embed.FS
+
+// topic is the realtime subscription the page listens on for state pushes.
+const topic = "bot/state"
+
+var (
+	b      *bot.Bot
+	appRef core.App
+)
+
+// Register wires the admin UI extension, its API and the realtime push into
+// the PocketBase app. Call it before database.ServeDashboard.
+func Register(app *core.BaseApp, botInstance *bot.Bot) {
+	b = botInstance
+	appRef = app
+
+	app.OnRealtimeSubscribeRequest().BindFunc(func(e *core.RealtimeSubscribeRequestEvent) error {
+		// Guests have no Collection(); only the dashboard uses this topic.
+		if e.Auth == nil || !e.Auth.IsSuperuser() {
+			e.Subscriptions = filterOutTopic(e.Subscriptions)
+		}
+		if err := e.Next(); err != nil {
+			return err
+		}
+		// Push the current state right away so the page renders without a fetch.
+		if e.Client.HasSubscription(topic) {
+			if data, err := json.Marshal(b.State()); err == nil {
+				e.Client.Send(subscriptions.Message{Name: topic, Data: data})
+			}
+		}
+		return nil
+	})
+
+	b.OnChange(func() {
+		data, err := json.Marshal(b.State())
+		if err != nil {
+			return
+		}
+		// Send blocks on the client's unbuffered channel, so never do it inline:
+		// a stalled SSE connection would otherwise freeze the bot's state updates.
+		for _, client := range appRef.SubscriptionsBroker().Clients() {
+			if client.HasSubscription(topic) {
+				routine.FireAndForget(func() { client.Send(subscriptions.Message{Name: topic, Data: data}) })
+			}
+		}
+	})
+
+	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
+		sub, err := fs.Sub(uiFS, "ui")
+		if err != nil {
+			return err
+		}
+		// The dashboard loads every registered extension's main.js from here.
+		e.UIExtensions = append(e.UIExtensions, core.UIExtension{Name: "bot", FS: sub})
+
+		api := e.Router.Group("/api/bot").Bind(apis.RequireSuperuserAuth())
+		api.POST("/start", start)
+		api.POST("/stop", stop)
+		api.POST("/logout", logout)
+		api.POST("/name", setName)
+		api.POST("/about", setAbout)
+		api.POST("/photo", setPhoto)
+		return e.Next()
+	})
+}
+
+func filterOutTopic(subs []string) []string {
+	kept := make([]string, 0, len(subs))
+	for _, s := range subs {
+		if !strings.HasPrefix(s, topic) {
+			kept = append(kept, s)
+		}
+	}
+	return kept
+}
+
+func start(e *core.RequestEvent) error {
+	if err := b.Start(); err != nil {
+		return e.BadRequestError("start: "+err.Error(), nil)
+	}
+	return e.JSON(http.StatusOK, b.State())
+}
+
+func stop(e *core.RequestEvent) error {
+	b.Stop()
+	return e.JSON(http.StatusOK, b.State())
+}
+
+func logout(e *core.RequestEvent) error {
+	if err := b.Logout(e.Request.Context()); err != nil {
+		return e.BadRequestError("logout: "+err.Error(), nil)
+	}
+	return e.JSON(http.StatusOK, b.State())
+}
+
+func setName(e *core.RequestEvent) error {
+	if err := requireLogin(e); err != nil {
+		return err
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		return e.BadRequestError(err.Error(), nil)
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		return e.BadRequestError("name is required", nil)
+	}
+	ctx := e.Request.Context()
+	// the sync reply updates Store.PushName and persists it
+	if err := b.Client().SendAppState(ctx, appstate.BuildSettingPushName(name)); err != nil {
+		return e.BadRequestError("set name: "+err.Error(), nil)
+	}
+	// The server only learns the new name from a presence update.
+	if err := b.Client().SendPresence(ctx, types.PresenceAvailable); err != nil {
+		return e.BadRequestError("send presence: "+err.Error(), nil)
+	}
+	b.Emit()
+	return e.JSON(http.StatusOK, b.State())
+}
+
+func setAbout(e *core.RequestEvent) error {
+	if err := requireLogin(e); err != nil {
+		return err
+	}
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		return e.BadRequestError(err.Error(), nil)
+	}
+	text := strings.TrimSpace(body.Text)
+	if err := b.Client().SetStatusMessage(e.Request.Context(), types.SetStatusInput{Text: &text}); err != nil {
+		return e.BadRequestError("set status: "+err.Error(), nil)
+	}
+	return e.JSON(http.StatusOK, b.State())
+}
+
+func setPhoto(e *core.RequestEvent) error {
+	if err := requireLogin(e); err != nil {
+		return err
+	}
+	files, err := e.FindUploadedFiles("photo")
+	if err != nil || len(files) == 0 {
+		return e.BadRequestError("photo file is required", nil)
+	}
+	f, err := files[0].Reader.Open()
+	if err != nil {
+		return e.InternalServerError("open upload", err)
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return e.InternalServerError("read upload", err)
+	}
+	jpeg, err := helper.ConvertToProfileJpeg(raw)
+	if err != nil {
+		return e.BadRequestError(err.Error(), nil)
+	}
+
+	// shortcut: whatsmeow has no SetProfilePhoto; this mirrors SetGroupPhoto's
+	// raw IQ for the bot's own JID. Upgrade when the library exposes one.
+	if _, err := b.Client().DangerousInternals().SendIQ(e.Request.Context(), whatsmeow.DangerousInfoQuery{
+		Namespace: "w:profile:picture",
+		Type:      "set",
+		To:        types.ServerJID,
+		Target:    b.Client().Store.ID.ToNonAD(),
+		Content: []waBinary.Node{{
+			Tag:     "picture",
+			Attrs:   waBinary.Attrs{"type": "image"},
+			Content: jpeg,
+		}},
+	}); err != nil {
+		return e.BadRequestError("set photo: "+err.Error(), nil)
+	}
+	return e.JSON(http.StatusOK, b.State())
+}
+
+func requireLogin(e *core.RequestEvent) error {
+	c := b.Client()
+	if c == nil || !c.IsConnected() || !c.IsLoggedIn() {
+		return e.BadRequestError("bot is not logged in to WhatsApp", nil)
+	}
+	return nil
+}

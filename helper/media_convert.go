@@ -63,6 +63,29 @@ func ConvertImageToWebp(imgData []byte) ([]byte, error) {
 	return webpBuf, nil
 }
 
+// ConvertToProfileJpeg squares and flattens an uploaded avatar into the JPEG
+// WhatsApp expects for profile pictures.
+func ConvertToProfileJpeg(imgData []byte) ([]byte, error) {
+	// crop=centre + both sizes fills the square even for wide or small uploads.
+	img, err := vips.NewThumbnailWithSizeFromBuffer(imgData, 640, 640, vips.InterestingCentre, vips.SizeBoth)
+	if err != nil {
+		return nil, fmt.Errorf("load profile photo: %w", err)
+	}
+	defer img.Close()
+
+	if img.HasAlpha() {
+		if err := img.Flatten(&vips.Color{R: 255, G: 255, B: 255}); err != nil {
+			return nil, fmt.Errorf("flatten profile photo: %w", err)
+		}
+	}
+
+	out, _, err := img.ExportJpeg(&vips.JpegExportParams{Quality: 90})
+	if err != nil {
+		return nil, fmt.Errorf("export profile photo: %w", err)
+	}
+	return out, nil
+}
+
 func ConvertAudioToOgg(audioData []byte) ([]byte, uint32, error) {
 	out, err := runFFmpeg(audioData,
 		"-vn", "-ac", "1", "-ar", "48000", "-t", "15",
