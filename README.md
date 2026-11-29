@@ -97,7 +97,6 @@ process starts (Docker Compose reads it too). See `.env.example`.
 | `PB_HTTP_ADDR` | empty (disabled) | Dashboard listen address, e.g. `0.0.0.0:8090` |
 | `PB_ADMIN_EMAIL` | empty | Seeds the first superuser |
 | `PB_ADMIN_PASSWORD` | empty | Password for that superuser |
-| `LEGACY_DB_PATH` | empty | Old GORM `bot.db`; filters are imported once when empty |
 | `MONO_BASEURL` | `https://mono.fdvky.me/api/v1` | Backend for downloads, KBBI, thesaurus |
 | `MONO_API_KEY` | empty | Key for that backend |
 | `QUOTE_URL` | empty | Quote renderer; `/quote` reports "not configured" without it |
@@ -106,18 +105,6 @@ process starts (Docker Compose reads it too). See `.env.example`.
 
 Both `SESSION_PATH` and `PB_DATA_DIR` must live on a volume. Without one you
 will re-scan the QR code and lose collected data on every redeploy.
-
-## Migrating from the old GORM build
-
-The previous version stored filters in `bot.db` via GORM. Point
-`LEGACY_DB_PATH` at that file for one start:
-
-```bash
-LEGACY_DB_PATH=/path/to/bot.db docker compose up -d
-```
-
-The `filters` collection is filled only when it is still empty, so the import
-runs at most once and never duplicates rows. Remove the variable afterwards.
 
 ## Build from source
 
@@ -153,7 +140,7 @@ api/        Mono API client (downloads, KBBI, thesaurus)
 cmds/       Commands: download, general, group, media, misc, minigame
 context/    Per-message context: reply, send, download, upload
 core/       Command registry, middleware, permission checks
-database/   PocketBase app, collections, tracking, filters, legacy import
+database/   PocketBase app, collections, tracking, filters
 helper/     Sticker EXIF, media conversion (vips + ffmpeg)
 util/       Message parsing helpers
 ```
