@@ -7,16 +7,16 @@ import (
 	"os/signal"
 	"syscall"
 
+	"neo/bot"
 	_ "neo/cmds"
 	"neo/cmds/group"
 	"neo/core"
 	"neo/database"
+	"neo/web"
 
 	"github.com/davidbyttow/govips/v2/vips"
 	"github.com/joho/godotenv"
 	_ "github.com/mattn/go-sqlite3"
-	"github.com/mdp/qrterminal/v3"
-	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/store/sqlstore"
@@ -43,7 +43,6 @@ func main() {
 	// as soon as the first message arrives, so the cache must be warm first.
 	database.Init(os.Getenv("PB_DATA_DIR"))
 	database.EnsureSuperuser(os.Getenv("PB_ADMIN_EMAIL"), os.Getenv("PB_ADMIN_PASSWORD"))
-	database.ServeDashboard(os.Getenv("PB_HTTP_ADDR"))
 	group.LoadCache()
 
 	dbLog := waLog.Stdout("Database", "DEBUG", true)
@@ -53,42 +52,23 @@ func main() {
 		panic(err)
 	}
 
-	deviceStore, err := container.GetFirstDevice(ctx)
-	if err != nil {
+	whatsapp := bot.New(container, core.Default.EventHandler)
+	whatsapp.OnIntent(database.SaveRunning)
+
+	// The management page shares the dashboard server, so register before it
+	// starts listening. An unpaired session waits for the Start button instead
+	// of printing a QR at boot.
+	web.Register(database.App, whatsapp)
+	database.ServeDashboard(os.Getenv("PB_HTTP_ADDR"))
+
+	// Restore the start/stop intent saved before the restart.
+	if err := whatsapp.Resume(database.LoadRunning()); err != nil {
 		panic(err)
-	}
-
-	clientLog := waLog.Stdout("Client", "DEBUG", true)
-	client := whatsmeow.NewClient(deviceStore, clientLog)
-
-	client.ManualHistorySyncDownload = false
-	client.DisableManualHistorySyncReceipt = true
-
-	client.AddEventHandler(core.Default.EventHandler(client))
-
-	if client.Store.ID == nil {
-		qrChan, _ := client.GetQRChannel(context.Background())
-		err = client.Connect()
-		if err != nil {
-			panic(err)
-		}
-		for evt := range qrChan {
-			if evt.Event == "code" {
-				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stdout)
-			} else {
-				fmt.Println("Login event:", evt.Event)
-			}
-		}
-	} else {
-		err = client.Connect()
-		if err != nil {
-			panic(err)
-		}
 	}
 
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
 	<-c
 
-	client.Disconnect()
+	whatsapp.Shutdown()
 }

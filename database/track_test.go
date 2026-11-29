@@ -109,3 +109,25 @@ func TestFilterSaveDelete(t *testing.T) {
 		t.Errorf("got %d filters after delete, want 1", got)
 	}
 }
+
+func TestRunningIntent(t *testing.T) {
+	openTestDB(t)
+
+	if LoadRunning() {
+		t.Fatal("fresh database reports running")
+	}
+
+	SaveRunning(true)
+	if !LoadRunning() {
+		t.Fatal("running=true was not saved")
+	}
+	SaveRunning(true)
+	if got := count(t, colSettings); got != 1 {
+		t.Fatalf("got %d settings rows, want 1", got)
+	}
+
+	SaveRunning(false)
+	if LoadRunning() {
+		t.Fatal("running=false was not saved")
+	}
+}

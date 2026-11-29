@@ -11,9 +11,10 @@ type Filter struct {
 
 // "users" is taken by PocketBase's own auth collection, hence the wa_ prefix.
 const (
-	colFilters = "filters"
-	colUsers   = "wa_users"
-	colGroups  = "wa_groups"
+	colFilters  = "filters"
+	colUsers    = "wa_users"
+	colGroups   = "wa_groups"
+	colSettings = "settings"
 )
 
 // ensureCollections creates the app's collections on first run and leaves
@@ -23,6 +24,7 @@ func ensureCollections(app *core.BaseApp) error {
 		newFilterCollection,
 		newUserCollection,
 		newGroupCollection,
+		newSettingsCollection,
 	}
 	for _, build := range collections {
 		col := build()
@@ -57,6 +59,17 @@ func newUserCollection() *core.Collection {
 	)
 	col.AddIndex("idx_users_jid", false, "jid", "")
 	col.AddIndex("idx_users_lid", false, "lid", "")
+	return col
+}
+
+// newSettingsCollection is a single fixed-id row holding bot-wide state, so a
+// restart can restore whether the bot was running. Singleton: created here
+// with a known id, only ever updated from there.
+func newSettingsCollection() *core.Collection {
+	col := core.NewBaseCollection(colSettings)
+	col.Fields.Add(
+		&core.BoolField{Name: "running"},
+	)
 	return col
 }
 
