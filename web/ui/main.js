@@ -8,6 +8,7 @@
 
 const API = "/api/bot";
 const TOPIC = "bot/state";
+const BROADCAST_TOPIC = "bot/broadcast";
 
 app.routes.superuserOnly("#/bot", () => {
     app.store.title = "Bot";
@@ -41,6 +42,14 @@ app.routes.superuserOnly("#/bot", () => {
         if (!data.name && next.pushName) data.name = next.pushName;
         if (!wasOnline && next.phase === "online") loadBroadcast();
         data.loading = false;
+    }
+
+    function applyProgress(r) {
+        data.bcResult = r;
+        if (data.busy == "/sending" && r.done >= r.total) {
+            data.busy = "";
+            app.toasts.success(`Broadcast finished: sent ${r.sent}`);
+        }
     }
 
     async function loadBroadcast() {
@@ -78,19 +87,17 @@ app.routes.superuserOnly("#/bot", () => {
                     `The message goes to ${bcTargets()} ${scope}. This cannot be undone.`),
             ),
             async () => {
-                data.busy = "/broadcast";
+                data.busy = "/sending";
                 data.bcResult = null;
                 try {
-                    data.bcResult = await app.pb.send(API + "/broadcast", {
+                    await app.pb.send(API + "/broadcast", {
                         method: "POST",
                         body: { text, groupOnly: data.bcGroupOnly },
                     });
-                    app.toasts.success(`Sent to ${data.bcResult.sent} chats`);
-                    loadBroadcast();
                 } catch (err) {
                     if (!err.isAbort) app.checkApiError(err);
+                    data.busy = "";
                 }
-                data.busy = "";
             },
             null,
             { yesButton: "Send", noButton: "Cancel" },
@@ -181,7 +188,7 @@ app.routes.superuserOnly("#/bot", () => {
         }
     }
 
-    let unsubscribe;
+    let unsubscribe, unsubBroadcast;
 
     return t.div(
         {
@@ -191,9 +198,11 @@ app.routes.superuserOnly("#/bot", () => {
                 // PocketBase closes every realtime connection after 30 minutes;
                 // the SDK reconnects and resubscribes on its own.
                 unsubscribe = await app.pb.realtime.subscribe(TOPIC, applyState);
+                unsubBroadcast = await app.pb.realtime.subscribe(BROADCAST_TOPIC, applyProgress);
             },
             onunmount() {
                 unsubscribe?.();
+                unsubBroadcast?.();
             },
         },
         t.div(
@@ -432,13 +441,15 @@ app.routes.superuserOnly("#/bot", () => {
                                     return `Sends to ${g + u} chat${g + u == 1 ? "" : "s"}: ${g} group${g == 1 ? "" : "s"} + ${u} user${u == 1 ? "" : "s"}.`;
                                 }),
                                 () => {
-                                    if (!data.bcResult) return;
                                     const r = data.bcResult;
+                                    if (!r) return;
+                                    const finished = r.done >= r.total;
+                                    const parts = [`${r.done}/${r.total}`, `${r.sent} sent`, `${r.failed} failed`];
+                                    if (r.skipped) parts.push(`${r.skipped} skipped`);
+                                    if (r.paused) parts.push(`paused ${r.paused}×`);
                                     return t.div(
-                                        { className: `alert ${r.failed || r.aborted ? "alert-warning" : "alert-success"} m-t-sm` },
-                                        t.span(null, r.aborted
-                                            ? `${r.aborted}. Sent ${r.sent}, failed ${r.failed}, ${r.remaining} left unsent.`
-                                            : `Sent ${r.sent}, failed ${r.failed}.`),
+                                        { className: `alert ${finished ? "alert-success" : "alert-info"} m-t-sm` },
+                                        t.span(null, (finished ? "" : "Sending… ") + parts.join(", ") + "."),
                                     );
                                 },
                                 t.div(
@@ -446,7 +457,7 @@ app.routes.superuserOnly("#/bot", () => {
                                     t.button(
                                         {
                                             type: "button",
-                                            className: () => `btn secondary ${data.busy == "/broadcast" ? "loading" : ""}`,
+                                            className: () => `btn secondary ${data.busy == "/sending" ? "loading" : ""}`,
                                             disabled: () => !!data.busy,
                                             onclick: sendBroadcast,
                                         },

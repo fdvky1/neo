@@ -3,6 +3,7 @@
 package web
 
 import (
+	"context"
 	"embed"
 	"encoding/json/v2"
 	"io"
@@ -26,12 +27,18 @@ import (
 //go:embed ui
 var uiFS embed.FS
 
-// topic is the realtime subscription the page listens on for state pushes.
-const topic = "bot/state"
+// Realtime topics the page listens on.
+const (
+	topic          = "bot/state"
+	broadcastTopic = "bot/broadcast"
+)
 
 var (
 	b      *bot.Bot
 	appRef core.App
+
+	broadcastCtx    context.Context
+	cancelBroadcast context.CancelFunc
 )
 
 // Register wires the admin UI extension, its API and the realtime push into
@@ -43,7 +50,7 @@ func Register(app *core.BaseApp, botInstance *bot.Bot) {
 	app.OnRealtimeSubscribeRequest().BindFunc(func(e *core.RealtimeSubscribeRequestEvent) error {
 		// Guests have no Collection(); only the dashboard uses this topic.
 		if e.Auth == nil || !e.Auth.IsSuperuser() {
-			e.Subscriptions = filterOutTopic(e.Subscriptions)
+			e.Subscriptions = filterOutTopics(e.Subscriptions, topic, broadcastTopic)
 		}
 		if err := e.Next(); err != nil {
 			return err
@@ -55,6 +62,14 @@ func Register(app *core.BaseApp, botInstance *bot.Bot) {
 			}
 		}
 		return nil
+	})
+
+	// A broadcast goroutine may still be running when the process stops; cancel
+	// it so its gaps do not hold shutdown open.
+	broadcastCtx, cancelBroadcast = context.WithCancel(context.Background())
+	app.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
+		cancelBroadcast()
+		return e.Next()
 	})
 
 	b.OnChange(func() {
@@ -92,10 +107,17 @@ func Register(app *core.BaseApp, botInstance *bot.Bot) {
 	})
 }
 
-func filterOutTopic(subs []string) []string {
+func filterOutTopics(subs []string, topics ...string) []string {
 	kept := make([]string, 0, len(subs))
 	for _, s := range subs {
-		if !strings.HasPrefix(s, topic) {
+		allowed := true
+		for _, t := range topics {
+			if strings.HasPrefix(s, t) {
+				allowed = false
+				break
+			}
+		}
+		if allowed {
 			kept = append(kept, s)
 		}
 	}
@@ -235,14 +257,34 @@ func sendBroadcast(e *core.RequestEvent) error {
 	if !broadcast.TryLock() {
 		return e.BadRequestError("another broadcast is running", nil)
 	}
-	// The UI waits for the result, which is the whole point: it shows how many
-	// sends failed. A long list keeps this request open for a while.
-	defer broadcast.Unlock()
 
 	database.SaveBroadcast(database.BroadcastSettings{Text: text, GroupOnly: body.GroupOnly})
 
-	res := broadcast.Send(b.Client(), text, broadcast.Options{GroupOnly: body.GroupOnly})
-	return e.JSON(http.StatusOK, res)
+	// Sending to a long list can outlast the server's 5 minute write timeout,
+	// so run it in the background and stream progress over realtime. The HTTP
+	// answer only confirms the start.
+	client := b.Client()
+	opts := broadcast.Options{GroupOnly: body.GroupOnly}
+	go func() {
+		defer broadcast.Unlock()
+		res := broadcast.Send(broadcastCtx, client, text, opts, pushBroadcast)
+		pushBroadcast(res) // final snapshot, in case the last report was missed
+	}()
+	return e.JSON(http.StatusAccepted, map[string]bool{"started": true})
+}
+
+func pushBroadcast(res broadcast.Result) {
+	data, err := json.Marshal(res)
+	if err != nil {
+		return
+	}
+	for _, client := range appRef.SubscriptionsBroker().Clients() {
+		if client.HasSubscription(broadcastTopic) {
+			routine.FireAndForget(func() {
+				client.Send(subscriptions.Message{Name: broadcastTopic, Data: data})
+			})
+		}
+	}
 }
 
 func requireLogin(e *core.RequestEvent) error {

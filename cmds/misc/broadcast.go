@@ -1,6 +1,7 @@
 package misc
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -61,11 +62,14 @@ func runBroadcast(ctx *hc.Ctx) {
 	ctx.Send(fmt.Sprintf("📣 Mengirim ke %d %s (~%d detik)…", targets, scope, targets))
 
 	start := time.Now()
-	res := broadcast.Send(ctx.Client(), text, opts)
+	res := broadcast.Send(context.Background(), ctx.Client(), text, opts, nil)
 	summary := fmt.Sprintf("✅ Broadcast selesai dalam %s\nTerkirim: %d\nGagal: %d",
 		time.Since(start).Round(time.Second), res.Sent, res.Failed)
-	if res.Aborted != "" {
-		summary += fmt.Sprintf("\n⚠️ Dihentikan: %s\nSisa belum terkirim: %d", res.Aborted, res.Remaining)
+	if res.Skipped > 0 {
+		summary += fmt.Sprintf("\nDilewati (JID tidak valid): %d", res.Skipped)
+	}
+	if res.Paused > 0 {
+		summary += fmt.Sprintf("\n⏸️ Rate limit: %dx, tiap kali jeda %s", res.Paused, broadcast.Pause())
 	}
 	ctx.Send(summary)
 }
