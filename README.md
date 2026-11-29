@@ -97,14 +97,22 @@ process starts (Docker Compose reads it too). See `.env.example`.
 | `PB_HTTP_ADDR` | empty (disabled) | Dashboard listen address, e.g. `0.0.0.0:8090` |
 | `PB_ADMIN_EMAIL` | empty | Seeds the first superuser |
 | `PB_ADMIN_PASSWORD` | empty | Password for that superuser |
-| `MONO_BASEURL` | `https://mono.fdvky.me/api/v1` | Backend for downloads, KBBI, thesaurus |
-| `MONO_API_KEY` | empty | Key for that backend |
+| `MONO_BASEURL` | `https://mono.fdvky.me/api/v1` | Backend for the download commands |
+| `MONO_API_KEY` | empty | Key for that backend — see below |
 | `QUOTE_URL` | empty | Quote renderer; `/quote` reports "not configured" without it |
 | `STICKER_NAME` | `Bot` | Default sticker pack name |
 | `STICKER_PUBLISHER` | `Bot` | Default sticker publisher |
 
 Both `SESSION_PATH` and `PB_DATA_DIR` must live on a volume. Without one you
 will re-scan the QR code and lose collected data on every redeploy.
+
+### Getting a Mono API key
+
+The download commands (`/youtube`, `/tiktok`, `/instagram`, `/facebook`) go
+through [mono.fdvky.me](https://mono.fdvky.me/). Create an account there, copy
+the API key from your account page (or regenerate it), and put it in
+`MONO_API_KEY`. Without a key those four commands fail; everything else
+(`/ping`, `/sticker`, `/quote`, `/filter`, `/help`) works without it.
 
 ## Build from source
 
