@@ -18,7 +18,6 @@ func openTestDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	DB = db
-	Cache = nil // each test starts uncached unless it sets up its own server
 	AutoMigrate()
 }
 

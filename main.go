@@ -43,7 +43,6 @@ func main() {
 	// as soon as the first message arrives, so the cache must be warm first.
 	database.InitDB(os.Getenv("SQLITE_PATH"))
 	database.AutoMigrate()
-	database.InitCache(os.Getenv("MEMCACHED_ADDR"))
 	group.LoadCache()
 
 	dbLog := waLog.Stdout("Database", "DEBUG", true)
