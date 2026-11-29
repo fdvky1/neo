@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -8,8 +9,10 @@ import (
 	"unicode/utf8"
 
 	hc "neo/context"
+	"neo/database"
 
 	"go.mau.fi/whatsmeow"
+	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -121,11 +124,23 @@ func (h *Handler) GetCommands() []*Command {
 
 func (h *Handler) EventHandler(client *whatsmeow.Client) func(any) {
 	return func(rawEvt any) {
-		evt, ok := rawEvt.(*events.Message)
-		if !ok {
-			return
+		switch evt := rawEvt.(type) {
+		case *events.Message:
+			go h.processMessage(client, evt)
+		case *events.PushName:
+			jid, lid := splitIdentities(evt.JID, evt.JIDAlt)
+			go database.UpdatePushName(jid, lid, evt.NewPushName)
+		case *events.GroupInfo:
+			if evt.Name != nil {
+				go database.TrackGroup(evt.JID.String(), "", evt.Name.Name)
+			}
+		case *events.JoinedGroup:
+			go database.TrackGroup(evt.JID.String(), "", evt.Name)
+		case *events.Connected:
+			// Group names are only in events when they change or when we join,
+			// so pull the existing ones once per connection.
+			go syncGroups(client)
 		}
-		go h.processMessage(client, evt)
 	}
 }
 
@@ -154,12 +169,21 @@ func (h *Handler) processMessage(client *whatsmeow.Client, evt *events.Message) 
 	}
 
 	command := h.Get(cmd)
+	// Only answer (and record) something that reads like a command, so ordinary
+	// text such as ".5 menit lagi" does not get a reply or a Users row.
+	if command == nil && !looksLikeCommand(cmd) {
+		return
+	}
+
+	// Every sender who reaches a command is remembered, in groups and DMs.
+	jid, lid := splitIdentities(evt.Info.Sender, evt.Info.SenderAlt)
+	database.TrackUser(jid, lid, evt.Info.PushName)
+	if evt.Info.IsGroup {
+		database.TrackGroup(evt.Info.Chat.String(), "", "")
+	}
+
 	if command == nil {
-		// Only answer something that reads like a command, so ordinary text
-		// such as ".5 menit lagi" does not get a reply.
-		if looksLikeCommand(cmd) {
-			sendText(client, evt, fmt.Sprintf("❓ Perintah *%s* tidak dikenal.\n\nKetik %shelp untuk melihat daftar perintah.", cmd, prefix))
-		}
+		sendText(client, evt, fmt.Sprintf("❓ Perintah *%s* tidak dikenal.\n\nKetik %shelp untuk melihat daftar perintah.", cmd, prefix))
 		return
 	}
 
@@ -210,6 +234,29 @@ func looksLikeCommand(name string) bool {
 		}
 	}
 	return hasLetter
+}
+
+// syncGroups stores every group the bot is in, names included.
+func syncGroups(client *whatsmeow.Client) {
+	groups, err := client.GetJoinedGroups(context.Background())
+	if err != nil {
+		fmt.Printf("[GROUP] failed to load joined groups: %v\n", err)
+		return
+	}
+	for _, g := range groups {
+		database.TrackGroup(g.JID.String(), "", g.Name)
+	}
+}
+
+// splitIdentities separates a user's phone-number JID from their LID. In LID
+// chats the sender itself is the LID and the alt address is the phone number,
+// so the two are swapped into (jid, lid) either way. Empty when unknown.
+func splitIdentities(primary, alt waTypes.JID) (jid, lid string) {
+	primary, alt = primary.ToNonAD(), alt.ToNonAD()
+	if primary.Server == waTypes.HiddenUserServer {
+		return alt.String(), primary.String()
+	}
+	return primary.String(), alt.String()
 }
 
 func formatSenderInfo(evt *events.Message) string {

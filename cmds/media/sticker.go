@@ -28,23 +28,13 @@ var Sticker = &core.Command{
 	Description: "Membuat stiker dari foto/video, atau menambah suara ke stiker yang dibalas",
 	Usage:       "sticker [nama pack|penerbit] [-a]",
 	Example:     "sticker My Pack|Nama Saya -a · lalu balas videonya",
-	Guide: `*Arti bagian perintah:*
-• *nama pack|penerbit* — opsional. Teks sebelum tanda *|* jadi nama stiker, sesudahnya jadi nama pembuat. Boleh hanya nama pack, boleh dikosongkan.
-• *-a* — singkatan dari _audio_. Artinya stiker *bersuara*: suara diambil dari video yang kamu kirim/balas. Hanya berlaku untuk video yang ada suaranya.
-• Semua bagian boleh digabung dan urutannya bebas, misalnya "nama pack|penerbit" bersama "-a" dalam satu perintah.
+	Guide: `*Cara pakai:*
+• Kirim foto/video dengan caption perintah ini, atau balas fotonya.
+• Video jadi stiker bergerak, maksimal 15 detik.
+• Tambah *-a* untuk mengambil suara dari video yang dikirim/dibalas.
+• Balas stiker lama dengan audio/voice note untuk menimpanya dengan suara baru.
 
-*Cara pakai:*
-1. Foto → kirim fotonya dengan caption perintah ini, atau balas fotonya.
-2. Video → sama seperti foto, hasilnya stiker bergerak (maksimal 15 detik).
-3. Video jadi stiker bersuara → tambahkan *-a*.
-4. Stiker biasa jadi bersuara → balas *stiker* itu dengan *file audio* atau *voice note*. Suara pada stiker akan *ditimpa* dengan audio baru tersebut (stiker lama tidak berubah, yang dikirim stiker baru).
-
-*Batasan WhatsApp:*
-• Ukuran stiker maksimal 1 MB.
-• Durasi suara maksimal 15 detik; audio lebih panjang dipotong otomatis.
-• Video dipotong mulai detik ke-0, maksimal 15 detik.
-
-Ketik perintah ini tanpa melampirkan apa pun untuk melihat panduan ini.`,
+*Nama pack:* tambahkan "nama pack|penerbit" setelah perintah. Urutan bebas.`,
 	Run: func(ctx *hc.Ctx) {
 		args, withAudio := splitAudioFlag(ctx.Arguments())
 		packName, publisher := stickerMeta(args)
