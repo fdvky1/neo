@@ -59,15 +59,11 @@ func LoadCache() {
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
 
-	var filters []database.Filter
-	database.DB.Find(&filters)
+	var filters = database.LoadFilters()
 
 	filterCache = make(map[string]map[string]string, len(filters))
-	for _, f := range filters {
-		if filterCache[f.GroupID] == nil {
-			filterCache[f.GroupID] = make(map[string]string)
-		}
-		filterCache[f.GroupID][f.Key] = f.Content
+	for chatID, entries := range filters {
+		filterCache[chatID] = entries
 	}
 }
 
@@ -123,10 +119,7 @@ func parseFilter(payload string) (key, content string, err error) {
 }
 
 func saveFilter(chatID, key, content string) {
-	// Assign rewrites the content when the key already exists.
-	database.DB.Where(database.Filter{Key: key, GroupID: chatID}).
-		Assign(database.Filter{Content: content}).
-		FirstOrCreate(&database.Filter{Key: key, GroupID: chatID})
+	database.SaveFilter(chatID, key, content)
 
 	cacheMu.Lock()
 	if filterCache[chatID] == nil {
@@ -137,7 +130,7 @@ func saveFilter(chatID, key, content string) {
 }
 
 func deleteFilter(chatID, key string) {
-	database.DB.Where(database.Filter{Key: key, GroupID: chatID}).Delete(&database.Filter{})
+	database.DeleteFilter(chatID, key)
 
 	cacheMu.Lock()
 	delete(filterCache[chatID], key)

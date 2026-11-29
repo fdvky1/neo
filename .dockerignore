@@ -4,3 +4,5 @@ doc.json
 neo
 testing/
 temp/
+pb_data/
+session.db

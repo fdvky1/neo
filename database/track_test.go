@@ -1,24 +1,43 @@
 package database
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tests"
 )
 
 func openTestDB(t *testing.T) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "test.db")), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
-	})
+	dataDir := filepath.Join(t.TempDir(), "pb")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app, err := tests.NewTestAppWithConfig(core.BaseAppConfig{DataDir: dataDir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	DB = db
-	AutoMigrate()
+	t.Cleanup(func() { app.Cleanup() })
+
+	App = app.BaseApp
+	if err := ensureCollections(app.BaseApp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func count(t *testing.T, collection string) int {
+	t.Helper()
+	col, err := App.FindCollectionByNameOrId(collection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := App.FindAllRecords(col)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(records)
 }
 
 func TestTrackUserIdentityGrows(t *testing.T) {
@@ -27,13 +46,15 @@ func TestTrackUserIdentityGrows(t *testing.T) {
 	TrackUser("", "111@lid", "Ani")
 	TrackUser("628@s.whatsapp.net", "111@lid", "Ani Baru")
 
-	var users []User
-	DB.Find(&users)
-	if len(users) != 1 {
-		t.Fatalf("got %d users, want 1", len(users))
+	if got := count(t, colUsers); got != 1 {
+		t.Fatalf("got %d users, want 1", got)
 	}
-	if users[0].JID != "628@s.whatsapp.net" || users[0].LID != "111@lid" || users[0].PushName != "Ani Baru" {
-		t.Errorf("user = %+v", users[0])
+	rec, ok := findOne(colUsers, "lid = {:lid}", map[string]any{"lid": "111@lid"})
+	if !ok {
+		t.Fatal("user not found by lid")
+	}
+	if rec.GetString("jid") != "628@s.whatsapp.net" || rec.GetString("push_name") != "Ani Baru" {
+		t.Errorf("user = jid %q name %q", rec.GetString("jid"), rec.GetString("push_name"))
 	}
 }
 
@@ -41,17 +62,15 @@ func TestUpdatePushNameSkipsStrangers(t *testing.T) {
 	openTestDB(t)
 
 	UpdatePushName("222@s.whatsapp.net", "", "Orang")
-	var users []User
-	DB.Find(&users)
-	if len(users) != 0 {
-		t.Fatalf("push name event created %d users, want 0", len(users))
+	if got := count(t, colUsers); got != 0 {
+		t.Fatalf("push name event created %d users, want 0", got)
 	}
 
 	TrackUser("222@s.whatsapp.net", "", "Lama")
 	UpdatePushName("222@s.whatsapp.net", "", "Baru")
-	DB.First(&users, 1)
-	if users[0].PushName != "Baru" {
-		t.Errorf("push name = %q, want Baru", users[0].PushName)
+	rec, _ := findOne(colUsers, "jid = {:jid}", map[string]any{"jid": "222@s.whatsapp.net"})
+	if rec.GetString("push_name") != "Baru" {
+		t.Errorf("push name = %q, want Baru", rec.GetString("push_name"))
 	}
 }
 
@@ -61,12 +80,32 @@ func TestTrackGroupNameUpdates(t *testing.T) {
 	TrackGroup("1@g.us", "", "")
 	TrackGroup("1@g.us", "", "Grup Baru")
 
-	var groups []Group
-	DB.Find(&groups)
-	if len(groups) != 1 {
-		t.Fatalf("got %d groups, want 1", len(groups))
+	if got := count(t, colGroups); got != 1 {
+		t.Fatalf("got %d groups, want 1", got)
 	}
-	if groups[0].Name != "Grup Baru" {
-		t.Errorf("group name = %q", groups[0].Name)
+	rec, _ := findOne(colGroups, "jid = {:jid}", map[string]any{"jid": "1@g.us"})
+	if rec.GetString("name") != "Grup Baru" {
+		t.Errorf("group name = %q", rec.GetString("name"))
+	}
+}
+
+func TestFilterSaveDelete(t *testing.T) {
+	openTestDB(t)
+
+	SaveFilter("1@g.us", "rules", "Baca rules")
+	SaveFilter("1@g.us", "rules", "Sudah dibaca")
+	SaveFilter("1@g.us", "halo", "Hai")
+
+	if got := count(t, colFilters); got != 2 {
+		t.Fatalf("got %d filters, want 2", got)
+	}
+	filters := LoadFilters()
+	if filters["1@g.us"]["rules"] != "Sudah dibaca" {
+		t.Errorf("filter content = %q", filters["1@g.us"]["rules"])
+	}
+
+	DeleteFilter("1@g.us", "rules")
+	if got := count(t, colFilters); got != 1 {
+		t.Errorf("got %d filters after delete, want 1", got)
 	}
 }

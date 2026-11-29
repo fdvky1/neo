@@ -41,8 +41,10 @@ func main() {
 
 	// Synchronous: filters are read from memory by a middleware that can run
 	// as soon as the first message arrives, so the cache must be warm first.
-	database.InitDB(os.Getenv("SQLITE_PATH"))
-	database.AutoMigrate()
+	database.Init(os.Getenv("PB_DATA_DIR"))
+	database.ImportLegacy(os.Getenv("LEGACY_DB_PATH"))
+	database.EnsureSuperuser(os.Getenv("PB_ADMIN_EMAIL"), os.Getenv("PB_ADMIN_PASSWORD"))
+	database.ServeDashboard(os.Getenv("PB_HTTP_ADDR"))
 	group.LoadCache()
 
 	dbLog := waLog.Stdout("Database", "DEBUG", true)

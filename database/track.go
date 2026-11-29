@@ -4,95 +4,62 @@ import (
 	"log"
 	"sync"
 
-	"gorm.io/gorm"
+	"github.com/pocketbase/pocketbase/core"
 )
 
 // trackMu serializes the find-then-write upserts: messages are handled in
 // parallel goroutines, so without it the same row can be inserted twice.
 var trackMu sync.Mutex
 
-// identityQuery matches a row on whichever of the two addresses is known.
-func identityQuery(jid, lid string) (*gorm.DB, bool) {
+// findByIdentity matches a record on whichever of the two addresses is known.
+func findByIdentity(collection, jid, lid string) (*core.Record, bool) {
 	switch {
 	case jid != "" && lid != "":
-		return DB.Where("jid = ? OR lid = ?", jid, lid), true
+		return findOne(collection, "jid = {:jid} || lid = {:lid}", map[string]any{"jid": jid, "lid": lid})
 	case jid != "":
-		return DB.Where("jid = ?", jid), true
+		return findOne(collection, "jid = {:jid}", map[string]any{"jid": jid})
 	case lid != "":
-		return DB.Where("lid = ?", lid), true
+		return findOne(collection, "lid = {:lid}", map[string]any{"lid": lid})
 	}
 	return nil, false
 }
 
-func findUser(jid, lid string) (User, bool) {
-	q, ok := identityQuery(jid, lid)
-	if !ok {
-		return User{}, false
-	}
-	var u User
-	return u, q.First(&u).Error == nil
+func findOne(collection, filter string, params map[string]any) (*core.Record, bool) {
+	rec, err := App.FindFirstRecordByFilter(collection, filter, params)
+	return rec, err == nil
 }
 
-func findGroup(jid, lid string) (Group, bool) {
-	q, ok := identityQuery(jid, lid)
-	if !ok {
-		return Group{}, false
-	}
-	var g Group
-	return g, q.First(&g).Error == nil
-}
-
-// TrackUser records a command sender, creating the row on first sight.
+// TrackUser records a command sender, creating the record on first sight.
 func TrackUser(jid, lid, pushName string) {
-	if DB == nil || (jid == "" && lid == "") {
+	if App == nil || (jid == "" && lid == "") {
 		return
 	}
 	trackMu.Lock()
 	defer trackMu.Unlock()
 
-	u, found := findUser(jid, lid)
+	rec, found := findByIdentity(colUsers, jid, lid)
 	if !found {
-		if err := DB.Create(&User{JID: jid, LID: lid, PushName: pushName}).Error; err != nil {
-			log.Printf("database: save user: %v", err)
-		}
+		createRecord(colUsers, map[string]any{"jid": jid, "lid": lid, "push_name": pushName})
 		return
 	}
-	updateUser(u, jid, lid, pushName)
-}
-
-func updateUser(u User, jid, lid, pushName string) {
-	updates := map[string]any{}
-	if u.JID == "" && jid != "" {
-		updates["jid"] = jid
-	}
-	if u.LID == "" && lid != "" {
-		updates["lid"] = lid
-	}
-	if pushName != "" && pushName != u.PushName {
-		updates["push_name"] = pushName
-	}
-	if len(updates) == 0 {
-		return
-	}
-	if err := DB.Model(&u).Updates(updates).Error; err != nil {
-		log.Printf("database: update user: %v", err)
-	}
+	updateIdentity(rec, jid, lid, "push_name", pushName)
 }
 
 // UpdatePushName refreshes the name of a known user without adding people who
 // never used the bot.
 func UpdatePushName(jid, lid, pushName string) {
-	if DB == nil || pushName == "" {
+	if App == nil || pushName == "" {
 		return
 	}
 	trackMu.Lock()
 	defer trackMu.Unlock()
 
-	u, found := findUser(jid, lid)
-	if !found || u.PushName == pushName {
+	rec, found := findByIdentity(colUsers, jid, lid)
+	if !found || rec.GetString("push_name") == pushName {
 		return
 	}
-	updateUser(u, "", "", pushName)
+	rec.Set("push_name", pushName)
+	saveRecord(rec)
 }
 
 // TrackGroup records a group and keeps its name current.
@@ -100,37 +67,53 @@ func UpdatePushName(jid, lid, pushName string) {
 // shortcut: whatsmeow exposes no group-level LID, so Group.LID stays empty;
 // fill it when the library surfaces a group lid.
 func TrackGroup(jid, lid, name string) {
-	if DB == nil || (jid == "" && lid == "") {
+	if App == nil || (jid == "" && lid == "") {
 		return
 	}
 	trackMu.Lock()
 	defer trackMu.Unlock()
 
-	g, found := findGroup(jid, lid)
+	rec, found := findByIdentity(colGroups, jid, lid)
 	if !found {
-		if err := DB.Create(&Group{JID: jid, LID: lid, Name: name}).Error; err != nil {
-			log.Printf("database: save group: %v", err)
-		}
+		createRecord(colGroups, map[string]any{"jid": jid, "lid": lid, "name": name})
 		return
 	}
-	updateGroup(g, jid, lid, name)
+	updateIdentity(rec, jid, lid, "name", name)
 }
 
-func updateGroup(g Group, jid, lid, name string) {
-	updates := map[string]any{}
-	if g.JID == "" && jid != "" {
-		updates["jid"] = jid
+// updateIdentity fills the address columns that are still empty and replaces a
+// changed name; existing values are never overwritten with blanks.
+func updateIdentity(rec *core.Record, jid, lid, nameField, name string) {
+	if rec.GetString("jid") == "" && jid != "" {
+		rec.Set("jid", jid)
 	}
-	if g.LID == "" && lid != "" {
-		updates["lid"] = lid
+	if rec.GetString("lid") == "" && lid != "" {
+		rec.Set("lid", lid)
 	}
-	if name != "" && name != g.Name {
-		updates["name"] = name
+	if name != "" && name != rec.GetString(nameField) {
+		rec.Set(nameField, name)
 	}
-	if len(updates) == 0 {
+	saveRecord(rec)
+}
+
+func createRecord(collection string, fields map[string]any) {
+	col, err := App.FindCollectionByNameOrId(collection)
+	if err != nil {
+		log.Printf("database: collection %s: %v", collection, err)
 		return
 	}
-	if err := DB.Model(&g).Updates(updates).Error; err != nil {
-		log.Printf("database: update group: %v", err)
+	rec := core.NewRecord(col)
+	for key, value := range fields {
+		if s, ok := value.(string); ok && s == "" {
+			continue
+		}
+		rec.Set(key, value)
+	}
+	saveRecord(rec)
+}
+
+func saveRecord(rec *core.Record) {
+	if err := App.Save(rec); err != nil {
+		log.Printf("database: save %s: %v", rec.Collection().Name, err)
 	}
 }

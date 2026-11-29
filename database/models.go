@@ -1,30 +1,73 @@
 package database
 
-import "gorm.io/gorm"
+import "github.com/pocketbase/pocketbase/core"
 
+// Filter is a group keyword auto-reply.
 type Filter struct {
-	gorm.Model
-	Key     string `gorm:"type:varchar(255);uniqueIndex:idx_group_key"`
-	GroupID string `gorm:"type:varchar(255);uniqueIndex:idx_group_key"`
-	Content string `gorm:"type:text"`
+	GroupID string
+	Key     string
+	Content string
 }
 
-// User is a person who has sent the bot at least one command.
-type User struct {
-	gorm.Model
-	JID      string `gorm:"column:jid;type:varchar(255);index"`
-	LID      string `gorm:"column:lid;type:varchar(255);index"`
-	PushName string `gorm:"column:push_name;type:varchar(255)"`
+// "users" is taken by PocketBase's own auth collection, hence the wa_ prefix.
+const (
+	colFilters = "filters"
+	colUsers   = "wa_users"
+	colGroups  = "wa_groups"
+)
+
+// ensureCollections creates the app's collections on first run and leaves
+// existing ones untouched, so dashboard edits survive restarts.
+func ensureCollections(app *core.BaseApp) error {
+	collections := []func() *core.Collection{
+		newFilterCollection,
+		newUserCollection,
+		newGroupCollection,
+	}
+	for _, build := range collections {
+		col := build()
+		if _, err := app.FindCollectionByNameOrId(col.Name); err == nil {
+			continue
+		}
+		if err := app.Save(col); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// Group is a group the bot is in.
-type Group struct {
-	gorm.Model
-	JID  string `gorm:"column:jid;type:varchar(255);index"`
-	LID  string `gorm:"column:lid;type:varchar(255);index"`
-	Name string `gorm:"column:name;type:varchar(255)"`
+func newFilterCollection() *core.Collection {
+	col := core.NewBaseCollection(colFilters)
+	col.Fields.Add(
+		&core.TextField{Name: "group_id", Required: true, Max: 255},
+		&core.TextField{Name: "key", Required: true, Max: 255},
+		&core.TextField{Name: "content", Max: 5000},
+	)
+	col.AddIndex("idx_filters_group_key", true, "group_id, key", "")
+	col.AddIndex("idx_filters_group", false, "group_id", "")
+	return col
 }
 
-func AutoMigrate() {
-	DB.AutoMigrate(&Filter{}, &User{}, &Group{})
+func newUserCollection() *core.Collection {
+	col := core.NewBaseCollection(colUsers)
+	col.Fields.Add(
+		&core.TextField{Name: "jid", Max: 255, Presentable: true},
+		&core.TextField{Name: "lid", Max: 255},
+		&core.TextField{Name: "push_name", Max: 255, Presentable: true},
+	)
+	col.AddIndex("idx_users_jid", false, "jid", "")
+	col.AddIndex("idx_users_lid", false, "lid", "")
+	return col
+}
+
+func newGroupCollection() *core.Collection {
+	col := core.NewBaseCollection(colGroups)
+	col.Fields.Add(
+		&core.TextField{Name: "jid", Max: 255},
+		&core.TextField{Name: "lid", Max: 255},
+		&core.TextField{Name: "name", Max: 255, Presentable: true},
+	)
+	col.AddIndex("idx_groups_jid", false, "jid", "")
+	col.AddIndex("idx_groups_lid", false, "lid", "")
+	return col
 }

@@ -1,5 +1,5 @@
 # Stage: build
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine AS build
 
 # Install build dependencies (CGO for go-sqlite3 + govips)
 RUN apk add --no-cache gcc musl-dev vips-dev
