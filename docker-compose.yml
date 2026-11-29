@@ -1,0 +1,16 @@
+services:
+  neo:
+    image: ghcr.io/fdvky1/neo:latest
+    container_name: neo
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Paths are fixed inside the container; the volume below backs both.
+      SESSION_PATH: /app/data/session.db
+      PB_DATA_DIR: /app/data/pb
+    ports:
+      # Dashboard. Remove this if you only reach it through a reverse proxy,
+      # or change it to "127.0.0.1:8090:8090" to keep it off the network.
+      - "8090:8090"
+    volumes:
+      - ./data:/app/data
