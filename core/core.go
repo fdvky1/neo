@@ -182,10 +182,10 @@ func (h *Handler) processMessage(client *whatsmeow.Client, evt *events.Message) 
 		database.TrackGroup(evt.Info.Chat.String(), "", "")
 	}
 
-	if command == nil {
-		sendText(client, evt, fmt.Sprintf("❓ Perintah *%s* tidak dikenal.\n\nKetik %shelp untuk melihat daftar perintah.", cmd, prefix))
-		return
-	}
+	// if command == nil {
+	// 	sendText(client, evt, fmt.Sprintf("❓ Perintah *%s* tidak dikenal.\n\nKetik %shelp untuk melihat daftar perintah.", cmd, prefix))
+	// 	return
+	// }
 
 	ctx.SetCommandInfo(command.Detail(prefix))
 
