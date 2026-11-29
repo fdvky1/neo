@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"neo/bot"
+	"neo/broadcast"
+	"neo/database"
 	"neo/helper"
 
 	"github.com/pocketbase/pocketbase/apis"
@@ -86,6 +88,8 @@ func Register(app *core.BaseApp, botInstance *bot.Bot) {
 		api.POST("/name", setName)
 		api.POST("/about", setAbout)
 		api.POST("/photo", setPhoto)
+		api.GET("/broadcast", broadcastPreview)
+		api.POST("/broadcast", sendBroadcast)
 		return e.Next()
 	})
 }
@@ -201,6 +205,52 @@ func setPhoto(e *core.RequestEvent) error {
 		return e.BadRequestError("set photo: "+err.Error(), nil)
 	}
 	return e.JSON(http.StatusOK, b.State())
+}
+
+type broadcastPreviewResponse struct {
+	Text      string `json:"text"`
+	GroupOnly bool   `json:"groupOnly"`
+	Groups    int    `json:"groups"`
+	Users     int    `json:"users"`
+}
+
+func broadcastPreview(e *core.RequestEvent) error {
+	saved := database.LoadBroadcast()
+	groups, users := broadcast.Counts()
+	return e.JSON(http.StatusOK, broadcastPreviewResponse{
+		Text:      saved.Text,
+		GroupOnly: saved.GroupOnly,
+		Groups:    groups,
+		Users:     users,
+	})
+}
+
+func sendBroadcast(e *core.RequestEvent) error {
+	if err := requireLogin(e); err != nil {
+		return err
+	}
+	var body struct {
+		Text      string `json:"text"`
+		GroupOnly bool   `json:"groupOnly"`
+	}
+	if err := e.BindBody(&body); err != nil {
+		return e.BadRequestError(err.Error(), nil)
+	}
+	text := strings.TrimSpace(body.Text)
+	if text == "" {
+		return e.BadRequestError("message is required", nil)
+	}
+	if !broadcast.TryLock() {
+		return e.BadRequestError("another broadcast is running", nil)
+	}
+	// The UI waits for the result, which is the whole point: it shows how many
+	// sends failed. A long list keeps this request open for a while.
+	defer broadcast.Unlock()
+
+	database.SaveBroadcast(database.BroadcastSettings{Text: text, GroupOnly: body.GroupOnly})
+
+	res := broadcast.Send(b.Client(), text, broadcast.Options{GroupOnly: body.GroupOnly})
+	return e.JSON(http.StatusOK, res)
 }
 
 func requireLogin(e *core.RequestEvent) error {

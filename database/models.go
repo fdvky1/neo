@@ -69,6 +69,8 @@ func newSettingsCollection() *core.Collection {
 	col := core.NewBaseCollection(colSettings)
 	col.Fields.Add(
 		&core.BoolField{Name: "running"},
+		&core.TextField{Name: "broadcast", Max: 4096},
+		&core.BoolField{Name: "broadcast_group_only"},
 	)
 	return col
 }

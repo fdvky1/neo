@@ -40,6 +40,7 @@ mounted. Upgrade with `docker compose pull && docker compose up -d`.
 | `/sticker` | `s`, `stiker` | Photo/video → sticker, with optional audio from the video |
 | `/quote` | `q`, `qc` | Sticker of a quoted chat message |
 | `/filter` | `f` | Keyword auto-replies in groups (`add`, `del`, `list`) |
+| `/broadcast` | `bc` | One message to every recorded chat; `-g` for groups only. Bot account only |
 
 Prefixes are `!`, `/` and `.`. `/filter` is group-only.
 
@@ -47,9 +48,15 @@ Prefixes are `!`, `/` and `.`. `/filter` is group-only.
 
 `http://localhost:8090/_/` is PocketBase's admin UI. Besides the collections
 (`wa_users`, `wa_groups`, `filters`, `settings`), it has a **Bot** tab with the
-Start/Stop/Log out controls, the pairing QR, and the bot's name, status text and
-profile picture. State is pushed over PocketBase's realtime channel, so the page
-updates itself.
+Start/Stop/Log out controls, the pairing QR, the bot's name, status text and
+profile picture, and a broadcast form. State is pushed over PocketBase's
+realtime channel, so the page updates itself.
+
+Broadcasting sends one text to every group and user in the database, with a
+2-second gap per chat and an automatic stop if WhatsApp starts rate limiting.
+The section only appears while WhatsApp is connected. The **Groups only**
+checkbox matches `/broadcast -g`; the draft and the checkbox are saved, so a
+reload keeps them.
 
 ## Configuration
 

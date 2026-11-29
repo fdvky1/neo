@@ -19,6 +19,13 @@ app.routes.superuserOnly("#/bot", () => {
         photo: null,
         busy: "",
         loading: true,
+
+        bcText: "",
+        bcGroupOnly: false,
+        bcGroups: 0,
+        bcUsers: 0,
+        bcLoaded: false,
+        bcResult: null,
     });
 
     // The server owns the lifecycle; the buttons mirror its phase instead of
@@ -29,9 +36,65 @@ app.routes.superuserOnly("#/bot", () => {
     const isIdle = () => phase() === "stopped";
 
     function applyState(next) {
+        const wasOnline = data.state?.phase === "online";
         data.state = next;
         if (!data.name && next.pushName) data.name = next.pushName;
+        if (!wasOnline && next.phase === "online") loadBroadcast();
         data.loading = false;
+    }
+
+    async function loadBroadcast() {
+        try {
+            const p = await app.pb.send(API + "/broadcast");
+            data.bcText = p.text;
+            data.bcGroupOnly = p.groupOnly;
+            data.bcGroups = p.groups;
+            data.bcUsers = p.users;
+        } catch (err) {
+            if (!err.isAbort) app.checkApiError(err);
+        }
+        data.bcLoaded = true;
+    }
+
+    const bcTargets = () => data.bcGroups + (data.bcGroupOnly ? 0 : data.bcUsers);
+
+    function sendBroadcast() {
+        const text = data.bcText.trim();
+        if (!text) {
+            app.toasts.error("Write the message first.");
+            return;
+        }
+        if (!bcTargets()) {
+            app.toasts.error("No recipients recorded yet.");
+            return;
+        }
+
+        const scope = data.bcGroupOnly ? "groups" : "groups and users";
+        app.modals.confirm(
+            t.div(
+                null,
+                t.h6({ className: "block txt-center m-b-sm" }, "Send this broadcast?"),
+                t.p({ className: "txt-center txt-hint" },
+                    `The message goes to ${bcTargets()} ${scope}. This cannot be undone.`),
+            ),
+            async () => {
+                data.busy = "/broadcast";
+                data.bcResult = null;
+                try {
+                    data.bcResult = await app.pb.send(API + "/broadcast", {
+                        method: "POST",
+                        body: { text, groupOnly: data.bcGroupOnly },
+                    });
+                    app.toasts.success(`Sent to ${data.bcResult.sent} chats`);
+                    loadBroadcast();
+                } catch (err) {
+                    if (!err.isAbort) app.checkApiError(err);
+                }
+                data.busy = "";
+            },
+            null,
+            { yesButton: "Send", noButton: "Cancel" },
+        );
     }
 
     async function call(path, body, done) {
@@ -120,6 +183,7 @@ app.routes.superuserOnly("#/bot", () => {
         {
             className: "page",
             async onmount() {
+                loadBroadcast();
                 // PocketBase closes every realtime connection after 30 minutes;
                 // the SDK reconnects and resubscribes on its own.
                 unsubscribe = await app.pb.realtime.subscribe(TOPIC, applyState);
@@ -325,6 +389,67 @@ app.routes.superuserOnly("#/bot", () => {
                                     ),
                                 ),
                                 t.div({ className: "field-help" }, "Cropped to a square JPEG, as WhatsApp expects."),
+                            );
+                        },
+                        // --- broadcast, only while WhatsApp is connected: sending
+                        // is pointless (and the form would be misleading) when stopped
+                        () => {
+                            if (!isLoggedIn()) return;
+                            return t.div(
+                                { className: "col-lg-12" },
+                                t.h5({ className: "m-t-base m-b-sm" }, "Broadcast"),
+                                t.div(
+                                    { className: "field" },
+                                    t.label({ htmlFor: "bcText" }, "Message"),
+                                    t.textarea({
+                                        id: "bcText",
+                                        rows: 3,
+                                        maxLength: 4096,
+                                        placeholder: "Announcement…",
+                                        value: () => data.bcText,
+                                        oninput: (e) => (data.bcText = e.target.value),
+                                    }),
+                                ),
+                                t.div(
+                                    { className: "field" },
+                                    t.input({
+                                        id: "bcGroupOnly",
+                                        type: "checkbox",
+                                        className: "switch",
+                                        checked: () => data.bcGroupOnly,
+                                        onchange: (e) => (data.bcGroupOnly = e.target.checked),
+                                    }),
+                                    t.label({ htmlFor: "bcGroupOnly" },
+                                        t.span({ className: "txt" }, "Groups only"),
+                                    ),
+                                ),
+                                t.div({ className: "field-help" }, () => {
+                                    const g = data.bcGroups, u = data.bcGroupOnly ? 0 : data.bcUsers;
+                                    return `Sends to ${g + u} chat${g + u == 1 ? "" : "s"}: ${g} group${g == 1 ? "" : "s"} + ${u} user${u == 1 ? "" : "s"}.`;
+                                }),
+                                () => {
+                                    if (!data.bcResult) return;
+                                    const r = data.bcResult;
+                                    return t.div(
+                                        { className: `alert ${r.failed || r.aborted ? "alert-warning" : "alert-success"} m-t-sm` },
+                                        t.span(null, r.aborted
+                                            ? `${r.aborted}. Sent ${r.sent}, failed ${r.failed}, ${r.remaining} left unsent.`
+                                            : `Sent ${r.sent}, failed ${r.failed}.`),
+                                    );
+                                },
+                                t.div(
+                                    { className: "flex gap-10 m-t-sm" },
+                                    t.button(
+                                        {
+                                            type: "button",
+                                            className: () => `btn secondary ${data.busy == "/broadcast" ? "loading" : ""}`,
+                                            disabled: () => !!data.busy,
+                                            onclick: sendBroadcast,
+                                        },
+                                        t.i({ className: "ri-send-plane-line", ariaHidden: true }),
+                                        t.span({ className: "txt" }, "Send broadcast"),
+                                    ),
+                                ),
                             );
                         },
                     );
