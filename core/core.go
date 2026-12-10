@@ -10,6 +10,7 @@ import (
 
 	hc "neo/context"
 	"neo/database"
+	"neo/greeting"
 
 	"go.mau.fi/whatsmeow"
 	waTypes "go.mau.fi/whatsmeow/types"
@@ -134,6 +135,7 @@ func (h *Handler) EventHandler(client *whatsmeow.Client) func(any) {
 			if evt.Name != nil {
 				go database.TrackGroup(evt.JID.String(), "", evt.Name.Name)
 			}
+			go greeting.Handle(client, evt)
 		case *events.JoinedGroup:
 			go database.TrackGroup(evt.JID.String(), "", evt.Name)
 		case *events.Connected:
@@ -189,7 +191,7 @@ func (h *Handler) processMessage(client *whatsmeow.Client, evt *events.Message) 
 
 	ctx.SetCommandInfo(command.Detail(prefix))
 
-	if msg := CheckCommandPermissions(command, evt); msg != "" {
+	if msg := CheckCommandPermissions(client, command, evt); msg != "" {
 		sendText(client, evt, msg)
 		return
 	}

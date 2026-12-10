@@ -40,9 +40,34 @@ mounted. Upgrade with `docker compose pull && docker compose up -d`.
 | `/sticker` | `s`, `stiker` | Photo/video → sticker, with optional audio from the video |
 | `/quote` | `q`, `qc` | Sticker of a quoted chat message |
 | `/filter` | `f` | Keyword auto-replies in groups (`add`, `del`, `list`) |
+| `/enable` | `on`, `aktifkan` | Turns group greetings on: `welcome`, `leave`, or `both` (admin only) |
+| `/disable` | `off`, `matikan` | Turns group greetings off (admin only) |
+| `/set` | `atur`, `setting` | Changes the welcome/leave text (admin only) |
+| `/status` | `stat` | Shows which greetings are on in this group |
 | `/broadcast` | `bc` | One message to every recorded chat; `-g` for groups only. Bot account only |
 
-Prefixes are `!`, `/` and `.`. `/filter` is group-only.
+Prefixes are `!`, `/` and `.`. `/filter`, `/enable`, `/disable`, `/set` and
+`/status` are group-only; `/enable`, `/disable` and `/set` also require group
+admin.
+
+### Greetings
+
+`/enable welcome` posts a card when someone joins, `/enable leave` when someone
+leaves, and `/enable both` for both; `/disable` takes the same arguments. The
+text is the card's caption and supports `%number%`/`%user%` (the member's
+number) and `%subject%` (the group name). Start it with `@%number%` to mention
+the member:
+
+```text
+/set welcome Halo @%number%, selamat datang di *%subject%*! 👋
+/set leave Selamat jalan @%number% 👋
+```
+
+Cards are drawn in pure Go from embedded backgrounds and fonts (`x/image`),
+so there is no canvas, cairo or external renderer to install. A failed avatar
+lookup falls back to a placeholder, and a failed upload falls back to the text
+alone.
+
 
 ## Dashboard
 
@@ -111,7 +136,8 @@ bot/        WhatsApp client lifecycle: start, stop, logout, pairing QR
 cmds/       Commands: download, general, group, media, misc, minigame
 context/    Per-message context: reply, send, download, upload
 core/       Command registry, middleware, permission checks
-database/   PocketBase app, collections, tracking, filters
+database/   PocketBase app, collections, tracking, filters, greetings
+greeting/   Welcome/leave card rendering and sending
 helper/     Sticker EXIF, media conversion (vips + ffmpeg)
 util/       Message parsing helpers
 web/        Admin UI extension and /api/bot routes

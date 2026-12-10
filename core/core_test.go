@@ -3,6 +3,9 @@ package core
 import (
 	"strings"
 	"testing"
+
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 )
 
 func TestParseCommand(t *testing.T) {
@@ -57,5 +60,28 @@ func TestLooksLikeCommand(t *testing.T) {
 		if got := looksLikeCommand(text); got != want {
 			t.Errorf("looksLikeCommand(%q) = %v, want %v", text, got, want)
 		}
+	}
+}
+
+func TestPermissionTextGroupAdmin(t *testing.T) {
+	got := permissionText([]Permission{PermissionGroupOnly, PermissionGroupAdmin})
+	if got != "grup, admin grup" {
+		t.Errorf("permissionText = %q", got)
+	}
+}
+
+// The admin lookup needs a live client; without one it must deny rather than
+// panic, and a non-group event must be rejected before any lookup.
+func TestGroupAdminPermissionWithoutClient(t *testing.T) {
+	cmd := &Command{Name: "enable", Permissions: []Permission{PermissionGroupAdmin}}
+
+	dm := &events.Message{Info: types.MessageInfo{IsGroup: false}}
+	if msg := CheckCommandPermissions(nil, cmd, dm); msg == "" {
+		t.Error("group-admin command allowed in a DM")
+	}
+
+	group := &events.Message{Info: types.MessageInfo{IsGroup: true}}
+	if msg := CheckCommandPermissions(nil, cmd, group); msg == "" {
+		t.Error("group-admin command allowed without a client to verify admin status")
 	}
 }

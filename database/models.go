@@ -18,7 +18,8 @@ const (
 )
 
 // ensureCollections creates the app's collections on first run and leaves
-// existing ones untouched, so dashboard edits survive restarts.
+// existing ones untouched, so dashboard edits survive restarts. New fields are
+// still added to existing collections, so upgrades keep working.
 func ensureCollections(app *core.BaseApp) error {
 	collections := []func() *core.Collection{
 		newFilterCollection,
@@ -28,14 +29,35 @@ func ensureCollections(app *core.BaseApp) error {
 	}
 	for _, build := range collections {
 		col := build()
-		if _, err := app.FindCollectionByNameOrId(col.Name); err == nil {
+		existing, err := app.FindCollectionByNameOrId(col.Name)
+		if err != nil {
+			if err := app.Save(col); err != nil {
+				return err
+			}
 			continue
 		}
-		if err := app.Save(col); err != nil {
-			return err
+		if addMissingFields(existing, col) {
+			if err := app.Save(existing); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// addMissingFields copies fields the current schema does not have yet. It
+// reports whether anything changed. Field names are unique, so the freshly
+// built definition is the source of truth.
+func addMissingFields(current, wanted *core.Collection) bool {
+	changed := false
+	for _, field := range wanted.Fields {
+		if current.Fields.GetByName(field.GetName()) != nil {
+			continue
+		}
+		current.Fields.Add(field)
+		changed = true
+	}
+	return changed
 }
 
 func newFilterCollection() *core.Collection {
@@ -81,6 +103,11 @@ func newGroupCollection() *core.Collection {
 		&core.TextField{Name: "jid", Max: 255},
 		&core.TextField{Name: "lid", Max: 255},
 		&core.TextField{Name: "name", Max: 255, Presentable: true},
+		// Greeting switches and texts, edited by /enable, /disable and /set.
+		&core.BoolField{Name: "welcome"},
+		&core.BoolField{Name: "leave"},
+		&core.TextField{Name: "welcome_text", Max: 2000},
+		&core.TextField{Name: "leave_text", Max: 2000},
 	)
 	col.AddIndex("idx_groups_jid", false, "jid", "")
 	col.AddIndex("idx_groups_lid", false, "lid", "")
