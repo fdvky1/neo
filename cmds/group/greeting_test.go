@@ -4,25 +4,27 @@ import "testing"
 
 func TestParseGreetingOption(t *testing.T) {
 	tests := []struct {
-		arg            string
-		welcome, leave bool
-		ok             bool
+		arg                 string
+		welcome, leave, rev bool
+		ok                  bool
 	}{
-		{"welcome", true, false, true},
-		{"WELCOME", true, false, true},
-		{"sambutan", true, false, true},
-		{"leave", false, true, true},
-		{"keluar", false, true, true},
-		{"both", true, true, true},
-		{"semua", true, true, true},
-		{"", false, false, false},
-		{"leveling", false, false, false},
+		{"welcome", true, false, false, true},
+		{"WELCOME", true, false, false, true},
+		{"sambutan", true, false, false, true},
+		{"leave", false, true, false, true},
+		{"keluar", false, true, false, true},
+		{"antirevoke", false, false, true, true},
+		{"anti-revoke", false, false, true, true},
+		{"both", true, true, false, true},
+		{"semua", true, true, false, true},
+		{"", false, false, false, false},
+		{"leveling", false, false, false, false},
 	}
 	for _, tt := range tests {
 		opt, ok := parseGreetingOption(tt.arg)
-		if ok != tt.ok || opt.welcome != tt.welcome || opt.leave != tt.leave {
-			t.Errorf("parseGreetingOption(%q) = (%+v, %v), want (%v, %v, %v)",
-				tt.arg, opt, ok, tt.welcome, tt.leave, tt.ok)
+		if ok != tt.ok || opt.welcome != tt.welcome || opt.leave != tt.leave || opt.antiRevoke != tt.rev {
+			t.Errorf("parseGreetingOption(%q) = (%+v, %v), want (%v, %v, %v, %v)",
+				tt.arg, opt, ok, tt.welcome, tt.leave, tt.rev, tt.ok)
 		}
 	}
 }

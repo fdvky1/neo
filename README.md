@@ -33,22 +33,50 @@ mounted. Upgrade with `docker compose pull && docker compose up -d`.
 | `/help` | `?`, `h`, `menu` | Lists every command |
 | `/guide` | `panduan`, `cara`, `usage` | Full usage guide for one command |
 | `/ping` | `test`, `tes`, `p` | Response time |
-| `/youtube` | `yt`, `ytdl` | Download YouTube video or audio |
+| `/youtube` | `yt`, `ytdl` | Download YouTube video/audio, or browse and download a playlist |
+| `/playlist` | `ytplaylist`, `yta`, `playlistdl` | Download every video on a playlist page |
 | `/tiktok` | `tt`, `tk` | TikTok video or photo without watermark |
 | `/instagram` | `ig` | Instagram photo or video |
 | `/facebook` | `fb` | Facebook video or audio |
-| `/sticker` | `s`, `stiker` | Photo/video → sticker, with optional audio from the video |
+| `/sticker` | `s`, `stiker`, `sa` | Photo/video → sticker, with optional audio from the video |
+| `/meme` | `mim` | Top/bottom text over a photo |
 | `/quote` | `q`, `qc` | Sticker of a quoted chat message |
+| `/afk` | `brb` | Mark yourself away with a reason (bare `brb <text>` works too) |
 | `/filter` | `f` | Keyword auto-replies in groups (`add`, `del`, `list`) |
-| `/enable` | `on`, `aktifkan` | Turns group greetings on: `welcome`, `leave`, or `both` (admin only) |
-| `/disable` | `off`, `matikan` | Turns group greetings off (admin only) |
+| `/enable` | `on`, `aktifkan` | Turns group features on: `welcome`, `leave`, `antirevoke`, or `both` (admin only) |
+| `/disable` | `off`, `matikan` | Turns group features off (admin only) |
 | `/set` | `atur`, `setting` | Changes the welcome/leave text (admin only) |
-| `/status` | `stat` | Shows which greetings are on in this group |
+| `/status` | `stat` | Shows which features are on in this group |
 | `/broadcast` | `bc` | One message to every recorded chat; `-g` for groups only. Bot account only |
 
 Prefixes are `!`, `/` and `.`. `/filter`, `/enable`, `/disable`, `/set` and
 `/status` are group-only; `/enable`, `/disable` and `/set` also require group
 admin.
+
+`/sticker`'s `sa` alias always asks for audio: a replied/sent video becomes a
+sound sticker, while text or a non-video reply falls back to `/quote`.
+
+### YouTube playlists
+
+Send `/yt <playlist link>` (or `/playlist <link>`) and the bot shows the first
+10 videos. Reply `next` / `prev` to page through, then `mp3` to download the
+page's audio (sent as a document) or `mp4` to download the videos (sent as
+videos), or `cancel` to stop. Videos are fetched one at a time with a 1-second
+gap to avoid rate limits. A link that names a single video (`v=…` /
+`youtu.be/…`) still opens the normal format picker even when it also carries a
+`list=` parameter.
+
+### Anti-revoke
+
+`/enable antirevoke` makes the bot re-send any message a member deletes, with a
+note naming who deleted it. It only works for messages received while the bot
+was running (content is kept in memory for an hour).
+
+### AFK
+
+`/afk <reason>` — or simply typing `brb <reason>` — marks you away. Anyone who
+mentions or replies to you gets your reason automatically, and your next
+message clears the state with a welcome-back note.
 
 ### Greetings
 
@@ -56,7 +84,8 @@ admin.
 leaves, and `/enable both` for both; `/disable` takes the same arguments. The
 text is the card's caption and supports `%number%`/`%user%` (the member's
 number) and `%subject%` (the group name). Start it with `@%number%` to mention
-the member:
+the member. The card shows the member's push name when WhatsApp knows it, and
+falls back to the phone number otherwise.
 
 ```text
 /set welcome Halo @%number%, selamat datang di *%subject%*! 👋
@@ -132,13 +161,15 @@ The bot starts stopped; open the dashboard and press **Start** to pair.
 
 ```
 api/        Mono API client (downloads, KBBI, thesaurus)
+antirevoke/ Resends messages a member deletes
 bot/        WhatsApp client lifecycle: start, stop, logout, pairing QR
 cmds/       Commands: download, general, group, media, misc, minigame
-context/    Per-message context: reply, send, download, upload
+context/    Per-message context: reply, send, download, upload, unwrap
 core/       Command registry, middleware, permission checks
-database/   PocketBase app, collections, tracking, filters, greetings
+database/   PocketBase app, collections, tracking, filters, greetings, AFK
 greeting/   Welcome/leave card rendering and sending
 helper/     Sticker EXIF, media conversion (vips + ffmpeg)
+msgcache/   In-memory message cache for anti-revoke
 util/       Message parsing helpers
 web/        Admin UI extension and /api/bot routes
 ```

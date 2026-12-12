@@ -1,6 +1,10 @@
 package media
 
-import "testing"
+import (
+	"testing"
+
+	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
+)
 
 func TestCouldBeAudio(t *testing.T) {
 	tests := []struct {
@@ -25,3 +29,31 @@ func TestCouldBeAudio(t *testing.T) {
 		}
 	}
 }
+
+func TestSAModeFor(t *testing.T) {
+	video := &waE2E.Message{VideoMessage: &waE2E.VideoMessage{}}
+	image := &waE2E.Message{ImageMessage: &waE2E.ImageMessage{}}
+	sticker := &waE2E.Message{StickerMessage: &waE2E.StickerMessage{}}
+	text := &waE2E.Message{Conversation: strptr("halo")}
+
+	tests := []struct {
+		name        string
+		msg, quoted *waE2E.Message
+		want        saMode
+	}{
+		{"video attached", video, nil, saAudio},
+		{"video quoted", text, video, saAudio},
+		{"image attached", image, nil, saSticker},
+		{"image quoted", text, image, saSticker},
+		{"sticker quoted", text, sticker, saSticker},
+		{"text only", text, nil, saQuote},
+		{"video wins over image", video, image, saAudio},
+	}
+	for _, tt := range tests {
+		if got := saModeFor(tt.msg, tt.quoted); got != tt.want {
+			t.Errorf("%s: saModeFor = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func strptr(s string) *string { return &s }

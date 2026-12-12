@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"neo/antirevoke"
 	hc "neo/context"
 	"neo/database"
 	"neo/greeting"
@@ -152,6 +153,10 @@ func (h *Handler) processMessage(client *whatsmeow.Client, evt *events.Message) 
 			fmt.Printf("[CMD] panic from %s: %v\n", formatSenderInfo(evt), r)
 		}
 	}()
+
+	// Remember message content before command dispatch, so a later revoke can
+	// find the original.
+	antirevoke.Observe(client, evt)
 
 	text := hc.ParseMessageText(evt)
 	prefix, cmd, args, isCmd := parseCommand(text, h.prefixes)

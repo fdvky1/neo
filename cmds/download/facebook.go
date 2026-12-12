@@ -38,8 +38,7 @@ var Facebook = &core.Command{
 			return
 		}
 
-		// /fb reports no filesize; the last entry is the best quality one.
-		best, ok := lastWithURL(res.VideoFormats)
+		best, ok := bestFacebookFormat(res.VideoFormats)
 		if !ok {
 			ctx.Reply("❌ Video tidak ditemukan. Pastikan postingan bisa diakses publik.")
 			return
@@ -52,6 +51,26 @@ var Facebook = &core.Command{
 		}
 		helper.SendMedia(ctx, data, mime, res.Title)
 	},
+}
+
+// bestFacebookFormat picks the format to download from /fb. The API orders
+// progressive formats worst→best (sd, hd), so the last one with a URL is the
+// highest quality. It prefers a format that also carries audio, so the result
+// is never a silent video, and only falls back to a silent/video-only entry
+// when nothing with audio is available.
+func bestFacebookFormat(formats []api.YtFormat) (api.YtFormat, bool) {
+	var best api.YtFormat
+	foundAudio := false
+	for _, f := range formats {
+		if f.URL == "" || !f.HasAudio {
+			continue
+		}
+		best, foundAudio = f, true // later entries are higher quality
+	}
+	if foundAudio {
+		return best, true
+	}
+	return lastWithURL(formats)
 }
 
 // lastWithURL returns the last format that has a download URL.

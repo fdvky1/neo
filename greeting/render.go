@@ -61,7 +61,7 @@ var (
 // the embedded placeholder, so a card is always produced.
 type RenderOptions struct {
 	Kind        string // KindWelcome or KindLeave
-	UserName    string // shown under the avatar, usually the phone number
+	UserName    string // shown under the avatar: push name, else phone number
 	GroupName   string
 	MemberCount int
 	Avatar      []byte // the joining/leaving member's profile picture

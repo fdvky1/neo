@@ -11,8 +11,9 @@ import (
 
 // greetingOption maps the user-facing feature names to the greeting switches.
 type greetingOption struct {
-	welcome bool
-	leave   bool
+	welcome    bool
+	leave      bool
+	antiRevoke bool
 }
 
 // welcomePtr returns the switch value to write, or nil when this option does
@@ -47,6 +48,9 @@ func (o greetingOption) label() string {
 	if o.leave {
 		parts = append(parts, "leave")
 	}
+	if o.antiRevoke {
+		parts = append(parts, "antirevoke")
+	}
 	return strings.Join(parts, "* dan *")
 }
 
@@ -57,6 +61,8 @@ func parseGreetingOption(arg string) (greetingOption, bool) {
 		return greetingOption{welcome: true}, true
 	case "leave", "keluar":
 		return greetingOption{leave: true}, true
+	case "antirevoke", "anti-revoke", "antihapus", "antidelete":
+		return greetingOption{antiRevoke: true}, true
 	case "both", "semua", "all":
 		return greetingOption{welcome: true, leave: true}, true
 	default:
@@ -67,18 +73,20 @@ func parseGreetingOption(arg string) (greetingOption, bool) {
 // greetingStatus replies with the group's current greeting configuration.
 func greetingStatus(ctx *hc.Ctx) {
 	cfg := database.LoadGreeting(ctx.ChatJID().String())
+	antiRevoke := database.AntiRevokeEnabled(ctx.ChatJID().String())
 	prefix := ctx.Prefix()
 	if prefix == "" {
 		prefix = "."
 	}
-	ctx.Reply(fmt.Sprintf(`📋 *Status greeting grup*
+	ctx.Reply(fmt.Sprintf(`📋 *Status fitur grup*
 Welcome: %s
 Leave: %s
+Anti-revoke: %s
 
 Ubah dengan:
-%senable welcome|leave|both
-%sdisable welcome|leave|both
-%sset welcome|leave <teks>`, onOff(cfg.Welcome), onOff(cfg.Leave), prefix, prefix, prefix))
+%senable welcome|leave|antirevoke|both
+%sdisable welcome|leave|antirevoke|both
+%sset welcome|leave <teks>`, onOff(cfg.Welcome), onOff(cfg.Leave), onOff(antiRevoke), prefix, prefix, prefix))
 }
 
 func onOff(v bool) string {
@@ -91,14 +99,15 @@ func onOff(v bool) string {
 var enableCmd = &core.Command{
 	Name:        "enable",
 	Aliases:     []string{"on", "aktifkan"},
-	Description: "Menyalakan fitur grup (welcome/leave)",
+	Description: "Menyalakan fitur grup (welcome/leave/antirevoke)",
 	Category:    "Group",
-	Usage:       "enable <welcome|leave|both>",
+	Usage:       "enable <welcome|leave|antirevoke|both>",
 	Example:     "enable welcome",
 	Permissions: []core.Permission{core.PermissionGroupOnly, core.PermissionGroupAdmin},
 	Guide: "`welcome` mengirim kartu sambutan saat ada member baru, " +
-		"`leave` mengirim kartu perpisahan saat member keluar. " +
-		"Teksnya bisa diubah dengan `set welcome|leave <teks>`.",
+		"`leave` mengirim kartu perpisahan saat member keluar, " +
+		"`antirevoke` mengirim ulang pesan yang dihapus member. " +
+		"Teks greeting bisa diubah dengan `set welcome|leave <teks>`.",
 	Run: func(ctx *hc.Ctx) {
 		arg := ctx.Arg(0)
 		if strings.EqualFold(arg, "status") {
@@ -115,17 +124,21 @@ var enableCmd = &core.Command{
 			return
 		}
 
-		database.SetGreetingEnabled(ctx.ChatJID().String(), opt.welcomePtr(), opt.leavePtr())
-		ctx.Reply("✅ Greeting *" + opt.label() + "* dinyalakan.")
+		jid := ctx.ChatJID().String()
+		database.SetGreetingEnabled(jid, opt.welcomePtr(), opt.leavePtr())
+		if opt.antiRevoke {
+			database.SetAntiRevoke(jid, true)
+		}
+		ctx.Reply("✅ *" + opt.label() + "* dinyalakan.")
 	},
 }
 
 var disableCmd = &core.Command{
 	Name:        "disable",
 	Aliases:     []string{"off", "matikan"},
-	Description: "Mematikan fitur grup (welcome/leave)",
+	Description: "Mematikan fitur grup (welcome/leave/antirevoke)",
 	Category:    "Group",
-	Usage:       "disable <welcome|leave|both>",
+	Usage:       "disable <welcome|leave|antirevoke|both>",
 	Example:     "disable leave",
 	Permissions: []core.Permission{core.PermissionGroupOnly, core.PermissionGroupAdmin},
 	Guide:       "Kebalikan dari `enable`; statusnya bisa dicek dengan `status greeting`.",
@@ -145,8 +158,12 @@ var disableCmd = &core.Command{
 			return
 		}
 
-		database.SetGreetingEnabled(ctx.ChatJID().String(), opt.welcomePtr(false), opt.leavePtr(false))
-		ctx.Reply("🛑 Greeting *" + opt.label() + "* dimatikan.")
+		jid := ctx.ChatJID().String()
+		database.SetGreetingEnabled(jid, opt.welcomePtr(false), opt.leavePtr(false))
+		if opt.antiRevoke {
+			database.SetAntiRevoke(jid, false)
+		}
+		ctx.Reply("🛑 *" + opt.label() + "* dimatikan.")
 	},
 }
 

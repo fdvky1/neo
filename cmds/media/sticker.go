@@ -11,6 +11,7 @@ import (
 	"neo/helper"
 
 	"go.mau.fi/whatsmeow"
+	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
 )
 
 func init() {
@@ -23,7 +24,7 @@ func init() {
 
 var Sticker = &core.Command{
 	Name:        "sticker",
-	Aliases:     []string{"s", "stiker"},
+	Aliases:     []string{"s", "stiker", "sa"},
 	Category:    "media",
 	Description: "Membuat stiker dari foto/video, atau menambah suara ke stiker yang dibalas",
 	Usage:       "sticker [nama pack|penerbit] [-a]",
@@ -33,10 +34,28 @@ var Sticker = &core.Command{
 • Video jadi stiker bergerak, maksimal 15 detik.
 • Tambah *-a* untuk mengambil suara dari video yang dikirim/dibalas.
 • Balas stiker lama dengan audio/voice note untuk menimpanya dengan suara baru.
+• Alias *sa* otomatis memakai *-a*; tanpa video, ia membuat stiker kutipan.
 
 *Nama pack:* tambahkan "nama pack|penerbit" setelah perintah. Urutan bebas.`,
 	Run: func(ctx *hc.Ctx) {
 		args, withAudio := splitAudioFlag(ctx.Arguments())
+
+		// The "sa" alias means "sticker with audio". A video (sent or quoted)
+		// becomes a sound sticker; an image or sticker becomes a normal
+		// sticker. With no media at all — plain text or a reply that is not
+		// media — fall back to /quote, which turns text into a quoted sticker.
+		if ctx.Cmd() == "sa" {
+			switch saModeFor(ctx.Message(), hc.GetQuotedMessage(ctx.Message())) {
+			case saAudio:
+				withAudio = true
+			case saSticker:
+				withAudio = false
+			case saQuote:
+				Quote.Run(ctx)
+				return
+			}
+		}
+
 		packName, publisher := stickerMeta(args)
 
 		msg := ctx.Message()
@@ -124,6 +143,28 @@ func stickerMeta(args []string) (packName, publisher string) {
 		}
 	}
 	return packName, publisher
+}
+
+// saMode is what the "sa" alias should produce for the current message.
+type saMode int
+
+const (
+	saQuote   saMode = iota // no media: fall back to /quote
+	saSticker               // still image/sticker: normal sticker
+	saAudio                 // video: sound sticker
+)
+
+// saModeFor decides how the "sa" alias handles a message. Video wins over a
+// still image when both are present, because only video carries audio.
+func saModeFor(msg, quoted *waE2E.Message) saMode {
+	if msg.GetVideoMessage() != nil || quoted.GetVideoMessage() != nil {
+		return saAudio
+	}
+	if msg.GetImageMessage() != nil || quoted.GetImageMessage() != nil ||
+		msg.GetStickerMessage() != nil || quoted.GetStickerMessage() != nil {
+		return saSticker
+	}
+	return saQuote
 }
 
 // couldBeAudio filters out documents that ffmpeg cannot turn into audio before

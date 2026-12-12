@@ -10,6 +10,7 @@ type YtFormat struct {
 	Ext        string `json:"ext"`
 	Filesize   int64  `json:"filesize"`
 	FormatID   string `json:"formatId"`
+	HasAudio   bool   `json:"hasAudio"`
 	Resolution string `json:"resolution"`
 	URL        string `json:"url"`
 }

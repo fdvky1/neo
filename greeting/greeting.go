@@ -117,6 +117,12 @@ func groupDetails(client *whatsmeow.Client, evt *events.GroupInfo) (string, int)
 func sendCard(client *whatsmeow.Client, groupJID, participant waTypes.JID, kind, rawText, groupName string, memberCount int) {
 	participant = participant.ToNonAD()
 	number, mentionJID := resolveParticipant(client, participant)
+	// The card shows the member's name; the caption keeps the mention and the
+	// number placeholders, which the renderer cannot substitute.
+	userName := displayName(client, participant, mentionJID, number)
+	if userName == "" {
+		userName = number
+	}
 
 	text := expand(rawText, number, groupName, kind)
 	if len([]rune(text)) > maxCaption {
@@ -125,7 +131,7 @@ func sendCard(client *whatsmeow.Client, groupJID, participant waTypes.JID, kind,
 
 	card, err := Render(RenderOptions{
 		Kind:        kind,
-		UserName:    number,
+		UserName:    userName,
 		GroupName:   groupName,
 		MemberCount: memberCount,
 		Avatar:      profilePicture(client, participant),
@@ -181,6 +187,42 @@ func resolveParticipant(client *whatsmeow.Client, participant waTypes.JID) (stri
 		}
 	}
 	return participant.User, participant
+}
+
+// displayName returns the name to print on the card. The push name is the name
+// the member chose for themselves, so it wins over the phone number; the
+// number is only the fallback when WhatsApp gives us no name at all. Both the
+// LID and the resolved phone-number JID are checked, because the contact store
+// may only know one of them, and the bot's own users table is the last resort.
+func displayName(client *whatsmeow.Client, participant, resolved waTypes.JID, number string) string {
+	if client != nil && client.Store != nil && client.Store.Contacts != nil {
+		for _, jid := range []waTypes.JID{resolved, participant} {
+			if jid.IsEmpty() {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), avatarTimeout)
+			contact, err := client.Store.Contacts.GetContact(ctx, jid.ToNonAD())
+			cancel()
+			if err != nil || !contact.Found {
+				continue
+			}
+			switch {
+			case contact.PushName != "":
+				return contact.PushName
+			case contact.FullName != "":
+				return contact.FullName
+			case contact.BusinessName != "":
+				return contact.BusinessName
+			}
+		}
+	}
+
+	// The bot records push names of everyone who has messaged it, which covers
+	// members the contact store does not know about.
+	if name := database.LookupUserPushName(resolved.String(), participant.String()); name != "" {
+		return name
+	}
+	return number
 }
 
 // expand fills the placeholders. @%number% becomes a WhatsApp mention; the

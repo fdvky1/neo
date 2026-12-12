@@ -17,35 +17,50 @@ func Unwrap(evt *events.Message) *waE2E.Message {
 	if evt == nil {
 		return nil
 	}
-	switch {
-	case evt.IsViewOnce:
-		return evt.Message.GetViewOnceMessage().GetMessage()
-	case evt.IsEphemeral:
-		return evt.Message.GetEphemeralMessage().GetMessage()
-	default:
-		return evt.Message
+	return UnwrapMessage(evt.Message)
+}
+
+// UnwrapMessage peels the wrappers WhatsApp puts around a message: device
+// sent, ephemeral, view-once, document-with-caption and edited. whatsmeow has
+// usually unwrapped the event already, but a quoted message still carries its
+// wrapper, so callers must not assume the first layer is the content.
+func UnwrapMessage(m *waE2E.Message) *waE2E.Message {
+	for m != nil {
+		var inner *waE2E.Message
+		switch {
+		case m.GetDeviceSentMessage().GetMessage() != nil:
+			inner = m.GetDeviceSentMessage().GetMessage()
+		case m.GetEphemeralMessage().GetMessage() != nil:
+			inner = m.GetEphemeralMessage().GetMessage()
+		case m.GetViewOnceMessage().GetMessage() != nil:
+			inner = m.GetViewOnceMessage().GetMessage()
+		case m.GetViewOnceMessageV2().GetMessage() != nil:
+			inner = m.GetViewOnceMessageV2().GetMessage()
+		case m.GetViewOnceMessageV2Extension().GetMessage() != nil:
+			inner = m.GetViewOnceMessageV2Extension().GetMessage()
+		case m.GetDocumentWithCaptionMessage().GetMessage() != nil:
+			inner = m.GetDocumentWithCaptionMessage().GetMessage()
+		case m.GetEditedMessage().GetMessage() != nil:
+			inner = m.GetEditedMessage().GetMessage()
+		default:
+			return m
+		}
+		m = inner
 	}
+	return nil
 }
 
 // ParseMessageText extracts text content from a message event.
 func ParseMessageText(evt *events.Message) string {
-	msg := Unwrap(evt)
-	switch {
-	case msg.GetConversation() != "":
-		return msg.GetConversation()
-	case msg.GetExtendedTextMessage().GetText() != "":
-		return msg.GetExtendedTextMessage().GetText()
-	case msg.GetImageMessage().GetCaption() != "":
-		return msg.GetImageMessage().GetCaption()
-	case msg.GetVideoMessage().GetCaption() != "":
-		return msg.GetVideoMessage().GetCaption()
-	default:
+	if evt == nil {
 		return ""
 	}
+	return Text(evt.Message)
 }
 
 // GetContextInfo extracts the ContextInfo from any message type.
 func GetContextInfo(m *waE2E.Message) *waE2E.ContextInfo {
+	m = UnwrapMessage(m)
 	switch {
 	case m.GetExtendedTextMessage().GetContextInfo() != nil:
 		return m.GetExtendedTextMessage().GetContextInfo()
@@ -76,6 +91,13 @@ func GetQuotedStanzaID(m *waE2E.Message) string {
 
 // GetQuotedText extracts text from a quoted message.
 func GetQuotedText(m *waE2E.Message) string {
+	return Text(m)
+}
+
+// Text returns the text or caption carried by a message, unwrapping any
+// view-once, ephemeral or document wrapper first.
+func Text(m *waE2E.Message) string {
+	m = UnwrapMessage(m)
 	switch {
 	case m.GetConversation() != "":
 		return m.GetConversation()
@@ -85,6 +107,8 @@ func GetQuotedText(m *waE2E.Message) string {
 		return m.GetImageMessage().GetCaption()
 	case m.GetVideoMessage().GetCaption() != "":
 		return m.GetVideoMessage().GetCaption()
+	case m.GetDocumentMessage().GetCaption() != "":
+		return m.GetDocumentMessage().GetCaption()
 	default:
 		return ""
 	}
@@ -141,4 +165,15 @@ func SenderName(evt *events.Message) string {
 		return evt.Info.PushName
 	}
 	return "+" + evt.Info.Sender.ToNonAD().User
+}
+
+// Identities separates a user's phone-number JID from their LID. In LID chats
+// the sender itself is the LID and the alt address is the phone number, so the
+// two are swapped into (jid, lid) either way. Empty when unknown.
+func Identities(evt *events.Message) (jid, lid string) {
+	primary, alt := evt.Info.Sender.ToNonAD(), evt.Info.SenderAlt.ToNonAD()
+	if primary.Server == waTypes.HiddenUserServer {
+		return alt.String(), primary.String()
+	}
+	return primary.String(), alt.String()
 }

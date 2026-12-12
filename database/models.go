@@ -78,6 +78,9 @@ func newUserCollection() *core.Collection {
 		&core.TextField{Name: "jid", Max: 255, Presentable: true},
 		&core.TextField{Name: "lid", Max: 255},
 		&core.TextField{Name: "push_name", Max: 255, Presentable: true},
+		// AFK state, set by "brb <reason>" and cleared on the next message.
+		&core.BoolField{Name: "afk"},
+		&core.TextField{Name: "afk_reason", Max: 1000},
 	)
 	col.AddIndex("idx_users_jid", false, "jid", "")
 	col.AddIndex("idx_users_lid", false, "lid", "")
@@ -108,6 +111,8 @@ func newGroupCollection() *core.Collection {
 		&core.BoolField{Name: "leave"},
 		&core.TextField{Name: "welcome_text", Max: 2000},
 		&core.TextField{Name: "leave_text", Max: 2000},
+		// Anti-revoke resends messages a member deletes.
+		&core.BoolField{Name: "anti_revoke"},
 	)
 	col.AddIndex("idx_groups_jid", false, "jid", "")
 	col.AddIndex("idx_groups_lid", false, "lid", "")

@@ -45,12 +45,23 @@ var YouTube = &core.Command{
 	Description: "Mengunduh video atau audio YouTube",
 	Usage:       "yt <link youtube>",
 	Example:     "yt https://youtu.be/dQw4w9WgXcQ",
+	Guide: "Link video biasa menampilkan daftar format untuk dipilih.\n" +
+		"Link *playlist* menampilkan 10 video per halaman; balas *next*/*prev* " +
+		"untuk berpindah halaman dan *mp3*/*mp4* untuk mengunduh seluruh halaman.",
 	Run: func(ctx *hc.Ctx) {
 		url := ctx.Arg(0)
 		if url == "" {
 			ctx.Usage("Link YouTube belum dikirim.")
 			return
 		}
+
+		// A playlist link goes to the playlist picker instead of failing the
+		// single-video format lookup.
+		if isPlaylistURL(url) {
+			showPlaylistPage(ctx, url, 1)
+			return
+		}
+
 		if !ytURLRegex.MatchString(url) {
 			ctx.Usage("Link YouTube tidak valid: " + url)
 			return
