@@ -9,7 +9,6 @@ import (
 	"neo/api"
 	hc "neo/context"
 	"neo/core"
-	"neo/helper"
 )
 
 func init() {
@@ -51,7 +50,8 @@ var Playlist = &core.Command{
 	Guide: "Bot menampilkan 10 video pertama. Balas *next* untuk halaman " +
 		"berikutnya atau *prev* untuk kembali.\n" +
 		"Balas *mp3* untuk mengunduh audio halaman ini sebagai dokumen, atau " +
-		"*mp4* untuk mengunduh videonya. *cancel* menghentikan pemilihan.",
+		"*mp4* untuk mengunduh videonya. *cancel* menghentikan pemilihan.\n" +
+		"Tambahkan *--doc* atau *-d* agar hasil *mp4* juga dikirim sebagai dokumen.",
 	Run: runPlaylist,
 }
 
@@ -82,8 +82,17 @@ func showPlaylistPage(ctx *hc.Ctx, url string, page int) {
 		return
 	}
 
-	api.SetPlaylistSession(ctx.ChatJID().String(), ctx.SenderJID().String(), url, res.Page, res)
-	ctx.Send(playlistCaption(res))
+	chat, sender := ctx.ChatJID().String(), ctx.SenderJID().String()
+	id, _ := ctx.SendTextID(playlistCaption(res))
+	if old, ok := api.GetPlaylistSession(chat, sender); ok && old.MessageID != "" {
+		ctx.RevokeMessage(old.MessageID)
+	}
+	api.SetPlaylistSession(chat, sender, url, res.Page, res, ctx.DocumentOnly(), id)
+	time.AfterFunc(api.SessionTTL, func() {
+		if api.ClearPlaylistSessionIf(chat, sender, id) && id != "" {
+			ctx.RevokeMessage(id)
+		}
+	})
 }
 
 // playlistCaption renders the page listing and the reply instructions.
@@ -155,6 +164,17 @@ func playlistMiddleware(ctx *hc.Ctx) bool {
 		if action == "mp4" || action == "video" {
 			kind = kindMP4
 		}
+		if session.DocumentOnly {
+			ctx.SetDocumentOnly(true)
+		}
+		if session.MessageID != "" {
+			label := "video"
+			if kind == kindMP3 {
+				label = "audio"
+			}
+			ctx.EditText(session.MessageID, fmt.Sprintf("📥 Sedang mengunduh %d %s dari halaman %d...",
+				len(session.Result.DownloadableVideos()), label, session.Result.Page))
+		}
 		downloadPlaylistPage(ctx, session.Result, kind)
 		return true
 	case "cancel", "batal", "no", "tidak":
@@ -179,9 +199,9 @@ func downloadPlaylistPage(ctx *hc.Ctx, res *api.YtPlaylistResult, kind playlistK
 	label := "video"
 	if kind == kindMP3 {
 		label = "audio"
+		// Playlist audio is always a document batch, not playable voice notes.
+		ctx.SetDocumentOnly(true)
 	}
-	ctx.Send(fmt.Sprintf("📥 Mengunduh %d %s dari halaman %d…", len(videos), label, res.Page))
-
 	failed := 0
 	for i, video := range videos {
 		if err := downloadPlaylistItem(ctx, video, kind); err != nil {
@@ -213,36 +233,17 @@ func downloadPlaylistItem(ctx *hc.Ctx, video api.YtPlaylistVideo, kind playlistK
 
 	if kind == kindMP3 {
 		// Prefer the best m4a stream (YouTube offers several); WhatsApp plays
-		// m4a directly, so no mp3 conversion is needed. It is sent as a
-		// document since the page is a batch, not voice notes.
+		// m4a directly, so no mp3 conversion is needed.
 		chosen, ok := query.BestAudioM4A()
 		if !ok {
 			return fmt.Errorf("tidak ada format audio")
 		}
-		data, mime, err := api.Download(chosen.URL)
-		if err != nil {
-			return err
-		}
-		ext := strings.TrimPrefix(chosen.Ext, ".")
-		if ext == "" {
-			ext = strings.TrimPrefix(helper.ExtByMIME(mime), ".")
-		}
-		filename := helper.SanitizeFilename(title)
-		if filename == "" {
-			filename = "audio"
-		}
-		ctx.SendDocument(data, title, filename+"."+ext)
-		return nil
+		return downloadAndSend(ctx, title, chosen)
 	}
 
 	chosen, ok := query.BestVideo()
 	if !ok {
 		return fmt.Errorf("tidak ada format video")
 	}
-	data, mime, err := api.Download(chosen.URL)
-	if err != nil {
-		return err
-	}
-	helper.SendMedia(ctx, data, mime, title)
-	return nil
+	return downloadAndSend(ctx, title, chosen)
 }

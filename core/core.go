@@ -32,6 +32,12 @@ type Command struct {
 	Run         CommandFunc
 }
 
+// VisibleInMenu reports whether the command is shown in .help. Hidden commands
+// and owner-only features are never listed.
+func (c *Command) VisibleInMenu() bool {
+	return !c.Hidden && c.Category != "owner"
+}
+
 // Detail renders the full usage guide for this command.
 func (c *Command) Detail(prefix string) string {
 	if prefix == "" {

@@ -60,19 +60,23 @@ func (c *Client) PlaylistPage(rawURL string, page int) (*YtPlaylistResult, error
 // PlaylistSession is the picker state for one user: the playlist URL and the
 // page they are currently looking at.
 type PlaylistSession struct {
-	URL    string
-	Page   int
-	Result *YtPlaylistResult
+	URL          string
+	Page         int
+	Result       *YtPlaylistResult
+	DocumentOnly bool
+	MessageID    string
 }
 
 var playlistSessions = newSessionStore[PlaylistSession]()
 
 // SetPlaylistSession remembers the playlist a user is browsing.
-func SetPlaylistSession(chatID, senderID, url string, page int, result *YtPlaylistResult) {
+func SetPlaylistSession(chatID, senderID, url string, page int, result *YtPlaylistResult, documentOnly bool, messageID string) {
 	playlistSessions.set(sessionKey(chatID, senderID), PlaylistSession{
-		URL:    url,
-		Page:   page,
-		Result: result,
+		URL:          url,
+		Page:         page,
+		Result:       result,
+		DocumentOnly: documentOnly,
+		MessageID:    messageID,
 	})
 }
 
@@ -84,4 +88,18 @@ func GetPlaylistSession(chatID, senderID string) (PlaylistSession, bool) {
 // ClearPlaylistSession ends the picker for a user.
 func ClearPlaylistSession(chatID, senderID string) {
 	playlistSessions.clear(sessionKey(chatID, senderID))
+}
+
+// ClearPlaylistSessionIf ends the picker only if it is still the message with
+// the given ID, so a stale timeout cannot delete a newer page.
+func ClearPlaylistSessionIf(chatID, senderID, messageID string) bool {
+	playlistSessions.mu.Lock()
+	defer playlistSessions.mu.Unlock()
+	key := sessionKey(chatID, senderID)
+	current, ok := playlistSessions.entries[key]
+	if !ok || current.value.MessageID != messageID {
+		return false
+	}
+	delete(playlistSessions.entries, key)
+	return true
 }

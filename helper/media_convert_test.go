@@ -8,6 +8,37 @@ import (
 	"github.com/davidbyttow/govips/v2/vips"
 )
 
+func TestConvertToMP3(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+
+	cmd := exec.Command("ffmpeg", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-f", "wav", "pipe:1")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	wav, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("generate test audio: %v: %s", err, stderr.String())
+	}
+
+	mp3, err := ConvertToMP3(wav)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mp3) == 0 || (!bytes.HasPrefix(mp3, []byte("ID3")) && !bytes.HasPrefix(mp3, []byte{0xff, 0xfb})) {
+		t.Fatalf("unexpected mp3 output: %d bytes, prefix % x", len(mp3), mp3[:min(4, len(mp3))])
+	}
+}
+
+func TestConvertToMP3FailsForImage(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	if _, err := ConvertToMP3([]byte("not media")); err == nil {
+		t.Fatal("ConvertToMP3 accepted non-media input")
+	}
+}
+
 func TestConvertAudioToOgg(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg is not installed")

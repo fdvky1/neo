@@ -63,6 +63,22 @@ func TestLooksLikeCommand(t *testing.T) {
 	}
 }
 
+func TestVisibleInMenu(t *testing.T) {
+	tests := []struct {
+		cmd  Command
+		want bool
+	}{
+		{Command{Name: "yt", Category: "download"}, true},
+		{Command{Name: "guide", Hidden: true}, false},
+		{Command{Name: "broadcast", Category: "owner"}, false},
+	}
+	for _, tt := range tests {
+		if got := tt.cmd.VisibleInMenu(); got != tt.want {
+			t.Errorf("%s.VisibleInMenu() = %v, want %v", tt.cmd.Name, got, tt.want)
+		}
+	}
+}
+
 func TestPermissionTextGroupAdmin(t *testing.T) {
 	got := permissionText([]Permission{PermissionGroupOnly, PermissionGroupAdmin})
 	if got != "grup, admin grup" {

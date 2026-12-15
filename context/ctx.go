@@ -10,13 +10,15 @@ import (
 )
 
 type Ctx struct {
-	client    *whatsmeow.Client
-	event     *events.Message
-	message   *waE2E.Message
-	arguments []string
-	prefix    string
-	cmd       string
-	info      string // usage guide set by core for the matched command
+	client       *whatsmeow.Client
+	event        *events.Message
+	message      *waE2E.Message
+	arguments    []string
+	prefix       string
+	cmd          string
+	info         string // usage guide set by core for the matched command
+	audioOnly    bool   // /mp3 style download: convert media to audio before sending
+	documentOnly bool   // --doc/-d: send the result as a document
 }
 
 func NewCtx(client *whatsmeow.Client, evt *events.Message, prefix, cmd string, args []string) *Ctx {
@@ -30,17 +32,18 @@ func NewCtx(client *whatsmeow.Client, evt *events.Message, prefix, cmd string, a
 	}
 }
 
-func (c *Ctx) Client() *whatsmeow.Client { return c.client }
-func (c *Ctx) Event() *events.Message    { return c.event }
-func (c *Ctx) Message() *waE2E.Message   { return c.message }
-func (c *Ctx) SenderJID() waTypes.JID    { return c.event.Info.Sender.ToNonAD() }
-func (c *Ctx) ChatJID() waTypes.JID      { return c.event.Info.Chat }
-func (c *Ctx) IsGroup() bool             { return c.event.Info.IsGroup }
-func (c *Ctx) IsFromMe() bool            { return c.event.Info.IsFromMe }
-func (c *Ctx) Prefix() string            { return c.prefix }
-func (c *Ctx) Cmd() string               { return c.cmd }
-func (c *Ctx) Arguments() []string       { return c.arguments }
-func (c *Ctx) FullArgs() string          { return strings.Join(c.arguments, " ") }
+func (c *Ctx) Client() *whatsmeow.Client  { return c.client }
+func (c *Ctx) Event() *events.Message     { return c.event }
+func (c *Ctx) Message() *waE2E.Message    { return c.message }
+func (c *Ctx) SenderJID() waTypes.JID     { return c.event.Info.Sender.ToNonAD() }
+func (c *Ctx) ChatJID() waTypes.JID       { return c.event.Info.Chat }
+func (c *Ctx) IsGroup() bool              { return c.event.Info.IsGroup }
+func (c *Ctx) IsFromMe() bool             { return c.event.Info.IsFromMe }
+func (c *Ctx) Prefix() string             { return c.prefix }
+func (c *Ctx) Cmd() string                { return c.cmd }
+func (c *Ctx) Arguments() []string        { return c.arguments }
+func (c *Ctx) SetArguments(args []string) { c.arguments = args }
+func (c *Ctx) FullArgs() string           { return strings.Join(c.arguments, " ") }
 
 // ArgsFrom returns the arguments from index i onward joined by spaces.
 func (c *Ctx) ArgsFrom(i int) string {
@@ -50,6 +53,10 @@ func (c *Ctx) ArgsFrom(i int) string {
 	return strings.Join(c.arguments[i:], " ")
 }
 func (c *Ctx) SetCommandInfo(guide string) { c.info = guide }
+func (c *Ctx) SetAudioOnly(v bool)         { c.audioOnly = v }
+func (c *Ctx) AudioOnly() bool             { return c.audioOnly }
+func (c *Ctx) SetDocumentOnly(v bool)      { c.documentOnly = v }
+func (c *Ctx) DocumentOnly() bool          { return c.documentOnly }
 func (c *Ctx) Arg(index int) string {
 	if index < len(c.arguments) {
 		return c.arguments[index]

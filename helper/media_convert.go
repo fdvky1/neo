@@ -86,6 +86,15 @@ func ConvertToProfileJpeg(imgData []byte) ([]byte, error) {
 	return out, nil
 }
 
+// ConvertToMP3 extracts the audio track of a media file as mp3.
+func ConvertToMP3(in []byte) ([]byte, error) {
+	out, err := runFFmpeg(in, "-vn", "-c:a", "libmp3lame", "-q:a", "2", "-f", "mp3", "pipe:1")
+	if err != nil {
+		return nil, fmt.Errorf("mp3 convert: %w", err)
+	}
+	return out, nil
+}
+
 func ConvertAudioToOgg(audioData []byte) ([]byte, uint32, error) {
 	out, err := runFFmpeg(audioData,
 		"-vn", "-ac", "1", "-ar", "48000", "-t", "15",

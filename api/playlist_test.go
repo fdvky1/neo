@@ -7,7 +7,7 @@ import (
 
 func TestPlaylistSessionLifecycle(t *testing.T) {
 	res := &YtPlaylistResult{Title: "Playlist", Page: 2}
-	SetPlaylistSession("chat", "user", "https://youtube.com/playlist?list=x", 2, res)
+	SetPlaylistSession("chat", "user", "https://youtube.com/playlist?list=x", 2, res, false, "m1")
 
 	got, ok := GetPlaylistSession("chat", "user")
 	if !ok || got.Page != 2 || got.Result != res || got.URL == "" {
@@ -25,7 +25,7 @@ func TestPlaylistSessionLifecycle(t *testing.T) {
 }
 
 func TestPlaylistSessionExpires(t *testing.T) {
-	SetPlaylistSession("chat", "user", "u", 1, &YtPlaylistResult{})
+	SetPlaylistSession("chat", "user", "u", 1, &YtPlaylistResult{}, false, "m1")
 	playlistSessions.mu.Lock()
 	s := playlistSessions.entries[sessionKey("chat", "user")]
 	s.expiresAt = time.Now().Add(-time.Second)
@@ -46,5 +46,18 @@ func TestDownloadableVideosSkipsEmptyURL(t *testing.T) {
 	got := res.DownloadableVideos()
 	if len(got) != 2 || got[0].Title != "a" || got[1].Title != "c" {
 		t.Fatalf("DownloadableVideos = %+v", got)
+	}
+}
+
+func TestClearPlaylistSessionIfOnlyMatchingMessage(t *testing.T) {
+	SetPlaylistSession("chat", "user", "u", 1, &YtPlaylistResult{}, false, "m1")
+	if ClearPlaylistSessionIf("chat", "user", "other") {
+		t.Error("ClearPlaylistSessionIf removed a newer page")
+	}
+	if !ClearPlaylistSessionIf("chat", "user", "m1") {
+		t.Error("ClearPlaylistSessionIf did not remove the matching page")
+	}
+	if _, ok := GetPlaylistSession("chat", "user"); ok {
+		t.Error("session survived ClearPlaylistSessionIf")
 	}
 }

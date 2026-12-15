@@ -4,6 +4,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
 )
 
 // YtFormat is one selectable download format from /yt/query or /fb.
@@ -101,7 +103,8 @@ func (c *Client) YTQuery(rawURL string) (*YtDownloadResult, error) {
 
 // --- per-sender picker sessions (format picker and playlist picker) ---
 
-const sessionTTL = 10 * time.Minute
+// SessionTTL is how long a picker session stays answerable.
+const SessionTTL = 10 * time.Minute
 
 func sessionKey(chatID, senderID string) string { return chatID + "|" + senderID }
 
@@ -131,7 +134,7 @@ func (s *sessionStore[T]) set(key string, value T) {
 			delete(s.entries, k)
 		}
 	}
-	s.entries[key] = sessionEntry[T]{value: value, expiresAt: now.Add(sessionTTL)}
+	s.entries[key] = sessionEntry[T]{value: value, expiresAt: now.Add(SessionTTL)}
 }
 
 func (s *sessionStore[T]) get(key string) (T, bool) {
@@ -155,16 +158,67 @@ func (s *sessionStore[T]) clear(key string) {
 	delete(s.entries, key)
 }
 
+// takeWhere removes and returns an entry when match accepts it, so only the
+// first matching reply can use it and a non-matching reply leaves it intact.
+func (s *sessionStore[T]) takeWhere(key string, match func(T) bool) (T, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.entries[key]
+	if !ok {
+		return *new(T), false
+	}
+	if time.Now().After(e.expiresAt) {
+		delete(s.entries, key)
+		return *new(T), false
+	}
+	if !match(e.value) {
+		return *new(T), false
+	}
+	delete(s.entries, key)
+	return e.value, true
+}
+
 // --- format picker session ---
 
-var formatSessions = newSessionStore[*YtDownloadResult]()
+// FormatSession is the pending format picker: the video's formats plus the
+// picker message so the reply can edit it to show download progress.
+type FormatSession struct {
+	Result       *YtDownloadResult
+	MessageID    string
+	Message      *waE2E.Message
+	DocumentOnly bool
+}
+
+var formatSessions = newSessionStore[*FormatSession]()
 
 // SetFormats remembers a picker result for a user, so their next reply with
 // a format ID can be resolved without tracking the picker message ID.
-func SetFormats(chatID, senderID string, result *YtDownloadResult) {
-	formatSessions.set(sessionKey(chatID, senderID), result)
+func SetFormats(chatID, senderID string, session *FormatSession) {
+	formatSessions.set(sessionKey(chatID, senderID), session)
 }
 
-func GetFormats(chatID, senderID string) (*YtDownloadResult, bool) {
+func GetFormats(chatID, senderID string) (*FormatSession, bool) {
 	return formatSessions.get(sessionKey(chatID, senderID))
+}
+
+// TakeFormats consumes the picker session when formatID is downloadable, so
+// only the first valid reply wins and a typo does not close the picker.
+func TakeFormats(chatID, senderID, formatID string) (*FormatSession, bool) {
+	return formatSessions.takeWhere(sessionKey(chatID, senderID), func(s *FormatSession) bool {
+		return s.Result.HasFormatID(formatID)
+	})
+}
+
+// ClearFormats removes the picker session if it is still the one given.
+func ClearFormats(chatID, senderID string, session *FormatSession) bool {
+	formatSessions.mu.Lock()
+	defer formatSessions.mu.Unlock()
+	key := sessionKey(chatID, senderID)
+	current, ok := formatSessions.entries[key]
+	if !ok || current.value != session {
+		return false
+	}
+	delete(formatSessions.entries, key)
+	return true
 }

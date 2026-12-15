@@ -28,7 +28,7 @@ func commandsByCategory() (cats []string, byCat map[string][]*core.Command) {
 	cmds := core.Default.GetCommands()
 	byCat = make(map[string][]*core.Command, len(cmds))
 	for _, cmd := range cmds {
-		if cmd.Hidden {
+		if !cmd.VisibleInMenu() {
 			continue
 		}
 		cat := cmd.Category

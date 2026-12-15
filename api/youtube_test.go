@@ -28,9 +28,10 @@ func TestYtDownloadResultFind(t *testing.T) {
 
 func TestFormatSession(t *testing.T) {
 	res := &YtDownloadResult{Title: "t"}
-	SetFormats("chat", "user", res)
+	session := &FormatSession{Result: res, MessageID: "m1"}
+	SetFormats("chat", "user", session)
 
-	if got, ok := GetFormats("chat", "user"); !ok || got != res {
+	if got, ok := GetFormats("chat", "user"); !ok || got != session {
 		t.Fatalf("GetFormats after SetFormats = %v, %v", got, ok)
 	}
 	if _, ok := GetFormats("chat", "other"); ok {
@@ -38,11 +39,48 @@ func TestFormatSession(t *testing.T) {
 	}
 
 	formatSessions.mu.Lock()
-	formatSessions.entries[sessionKey("chat", "user")] = sessionEntry[*YtDownloadResult]{value: res, expiresAt: time.Now().Add(-time.Second)}
+	formatSessions.entries[sessionKey("chat", "user")] = sessionEntry[*FormatSession]{value: session, expiresAt: time.Now().Add(-time.Second)}
 	formatSessions.mu.Unlock()
 
 	if _, ok := GetFormats("chat", "user"); ok {
 		t.Error("GetFormats returned an expired session")
+	}
+}
+
+func TestTakeFormatsOnlyOnce(t *testing.T) {
+	session := &FormatSession{Result: &YtDownloadResult{
+		Title:        "t",
+		VideoFormats: []YtFormat{{FormatID: "18", URL: "u"}},
+	}}
+	SetFormats("chat", "user", session)
+
+	if _, ok := TakeFormats("chat", "user", "nope"); ok {
+		t.Fatal("TakeFormats accepted an unknown format")
+	}
+	if got, ok := TakeFormats("chat", "user", "18"); !ok || got != session {
+		t.Fatalf("TakeFormats = %v, %v", got, ok)
+	}
+	if _, ok := TakeFormats("chat", "user", "18"); ok {
+		t.Error("TakeFormats returned a session twice")
+	}
+	if _, ok := GetFormats("chat", "user"); ok {
+		t.Error("GetFormats returned a consumed session")
+	}
+}
+
+func TestClearFormatsOnlyMatchingSession(t *testing.T) {
+	first := &FormatSession{Result: &YtDownloadResult{Title: "a"}}
+	second := &FormatSession{Result: &YtDownloadResult{Title: "b"}}
+	SetFormats("chat", "user", first)
+
+	if ClearFormats("chat", "user", second) {
+		t.Error("ClearFormats removed a different session")
+	}
+	if ClearFormats("chat", "user", first) != true {
+		t.Error("ClearFormats did not remove the matching session")
+	}
+	if _, ok := GetFormats("chat", "user"); ok {
+		t.Error("session survived ClearFormats")
 	}
 }
 

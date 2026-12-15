@@ -7,6 +7,7 @@ import (
 	"neo/api"
 	hc "neo/context"
 	"neo/core"
+	"neo/helper"
 )
 
 var ttURLRegex = regexp.MustCompile(`(?i)^https?://(?:[\w-]+\.)?tiktok\.com(?:/.*)?$`)
@@ -52,20 +53,20 @@ var TikTok = &core.Command{
 
 		switch {
 		case len(res.VideoURL) > 0:
-			data, _, err := api.Download(res.VideoURL[0])
+			data, mime, err := api.Download(res.VideoURL[0])
 			if err != nil {
 				ctx.Reply("❌ Gagal mengunduh video: " + err.Error())
 				return
 			}
-			ctx.SendVideo(data, caption)
+			helper.SendMedia(ctx, data, mime, caption)
 		case len(res.ImageURL) > 0:
 			for i, imgURL := range res.ImageURL {
-				data, _, err := api.Download(imgURL)
+				data, mime, err := api.Download(imgURL)
 				if err != nil {
 					ctx.Reply(fmt.Sprintf("❌ Gagal mengunduh foto %d: %v", i+1, err))
 					return
 				}
-				ctx.SendImage(data, caption)
+				helper.SendMedia(ctx, data, mime, caption)
 			}
 		default:
 			ctx.Reply("❌ Tidak ada media yang bisa diunduh untuk link ini.")

@@ -6,6 +6,7 @@ import (
 	"neo/api"
 	hc "neo/context"
 	"neo/core"
+	"neo/helper"
 )
 
 var igURLRegex = regexp.MustCompile(`(?i)(?:instagram\.com|instagr\.am)\/(?:p|reel|tv)\/([a-zA-Z0-9_\-]+)`)
@@ -53,21 +54,21 @@ var Instagram = &core.Command{
 		}
 
 		for _, video := range res.Videos {
-			data, _, err := api.Download(video.Src)
+			data, mime, err := api.Download(video.Src)
 			if err != nil {
 				ctx.Reply("❌ Gagal mengunduh video: " + err.Error())
 				return
 			}
-			ctx.SendVideo(data, "")
+			helper.SendMedia(ctx, data, mime, "")
 		}
 
 		for _, imgURL := range res.Images {
-			data, _, err := api.Download(imgURL)
+			data, mime, err := api.Download(imgURL)
 			if err != nil {
 				ctx.Reply("❌ Gagal mengunduh foto: " + err.Error())
 				return
 			}
-			ctx.SendImage(data, "")
+			helper.SendMedia(ctx, data, mime, "")
 		}
 	},
 }
