@@ -10,6 +10,9 @@ import (
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
 )
 
+// ConvertToMP3 converts audio to mp3. Audio downloads no longer convert
+// (m4a plays on WhatsApp as-is), so this is kept for callers that need an
+// explicit mp3 file.
 func ConvertToMP3(data []byte) ([]byte, error) {
 	out, err := runFFmpeg(data, "-f", "mp3", "-ab", "128k", "pipe:1")
 	if err != nil {
@@ -30,11 +33,12 @@ func SendMedia(ctx *hc.Ctx, data []byte, mime, caption string) {
 	case strings.HasPrefix(mime, "audio/"):
 		ctx.SendAudio(data)
 	default:
-		ctx.SendDocument(data, "media", "media"+extByMIME(mime))
+		ctx.SendDocument(data, "media", "media"+ExtByMIME(mime))
 	}
 }
 
-func extByMIME(mime string) string {
+// ExtByMIME returns the file extension (with dot) for a MIME type.
+func ExtByMIME(mime string) string {
 	switch {
 	case strings.HasPrefix(mime, "video/mp4"):
 		return ".mp4"
@@ -61,6 +65,20 @@ func extByMIME(mime string) string {
 	default:
 		return ".bin"
 	}
+}
+
+// SanitizeFilename strips characters that are unsafe in a WhatsApp document
+// filename and caps the length.
+func SanitizeFilename(name string) string {
+	replacer := strings.NewReplacer(
+		"/", "_", "\\", "_", ":", "_", "*", "_", "?", "_",
+		"\"", "_", "<", "_", ">", "_", "|", "_", "\n", " ", "\r", " ", "\t", " ",
+	)
+	name = strings.TrimSpace(replacer.Replace(name))
+	if len(name) > 100 {
+		name = name[:100]
+	}
+	return name
 }
 
 // FormatList renders the format picker text shared by YouTube and Facebook.
@@ -115,7 +133,7 @@ func SendFormatPicker(ctx *hc.Ctx, res *api.YtDownloadResult) {
 
 // SendSelectedFormat downloads and sends the format the user picked.
 func SendSelectedFormat(ctx *hc.Ctx, res *api.YtDownloadResult, formatID, caption string) {
-	f, isAudio, ok := res.Find(formatID)
+	f, _, ok := res.Find(formatID)
 	if !ok {
 		ctx.Reply("❌ Format *" + formatID + "* tidak tersedia. Balas daftar format dengan kode yang ada.")
 		return
@@ -128,12 +146,6 @@ func SendSelectedFormat(ctx *hc.Ctx, res *api.YtDownloadResult, formatID, captio
 		return
 	}
 
-	// Audio from googlevideo is fragmented MP4/DASH; convert it so WhatsApp can play it.
-	if isAudio && strings.Contains(f.URL, "googlevideo.com") {
-		if mp3, err := ConvertToMP3(data); err == nil {
-			data, mime = mp3, "audio/mpeg"
-		}
-	}
-
+	// Audio (m4a included) is playable on WhatsApp as-is, so no conversion.
 	SendMedia(ctx, data, mime, caption)
 }

@@ -1,8 +1,7 @@
 package api
 
 import (
-	"sync"
-	"time"
+	"fmt"
 )
 
 // YtPlaylistVideo is one entry of a YouTube playlist page.
@@ -44,61 +43,45 @@ func (r *YtPlaylistResult) DownloadableVideos() []YtPlaylistVideo {
 	return out
 }
 
-const playlistSessionTTL = 10 * time.Minute
+// PlaylistPage fetches one page of a YouTube playlist.
+func (c *Client) PlaylistPage(rawURL string, page int) (*YtPlaylistResult, error) {
+	var res YtPlaylistResult
+	if err := c.Get("/yt/playlist", map[string]string{
+		"url":  rawURL,
+		"page": fmt.Sprint(page),
+	}, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// --- playlist picker session ---
 
 // PlaylistSession is the picker state for one user: the playlist URL and the
 // page they are currently looking at.
 type PlaylistSession struct {
-	URL       string
-	Page      int
-	Result    *YtPlaylistResult
-	expiresAt time.Time
+	URL    string
+	Page   int
+	Result *YtPlaylistResult
 }
 
-var (
-	playlistMu       sync.Mutex
-	playlistSessions = map[string]PlaylistSession{}
-)
+var playlistSessions = newSessionStore[PlaylistSession]()
 
 // SetPlaylistSession remembers the playlist a user is browsing.
 func SetPlaylistSession(chatID, senderID, url string, page int, result *YtPlaylistResult) {
-	playlistMu.Lock()
-	defer playlistMu.Unlock()
-
-	now := time.Now()
-	for key, s := range playlistSessions {
-		if now.After(s.expiresAt) {
-			delete(playlistSessions, key)
-		}
-	}
-	playlistSessions[sessionKey(chatID, senderID)] = PlaylistSession{
-		URL:       url,
-		Page:      page,
-		Result:    result,
-		expiresAt: now.Add(playlistSessionTTL),
-	}
+	playlistSessions.set(sessionKey(chatID, senderID), PlaylistSession{
+		URL:    url,
+		Page:   page,
+		Result: result,
+	})
 }
 
 // GetPlaylistSession returns the playlist a user is browsing.
 func GetPlaylistSession(chatID, senderID string) (PlaylistSession, bool) {
-	playlistMu.Lock()
-	defer playlistMu.Unlock()
-
-	key := sessionKey(chatID, senderID)
-	s, ok := playlistSessions[key]
-	if !ok {
-		return PlaylistSession{}, false
-	}
-	if time.Now().After(s.expiresAt) {
-		delete(playlistSessions, key)
-		return PlaylistSession{}, false
-	}
-	return s, true
+	return playlistSessions.get(sessionKey(chatID, senderID))
 }
 
 // ClearPlaylistSession ends the picker for a user.
 func ClearPlaylistSession(chatID, senderID string) {
-	playlistMu.Lock()
-	defer playlistMu.Unlock()
-	delete(playlistSessions, sessionKey(chatID, senderID))
+	playlistSessions.clear(sessionKey(chatID, senderID))
 }

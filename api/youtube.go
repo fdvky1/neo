@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -45,50 +46,125 @@ func (r *YtDownloadResult) HasFormatID(formatID string) bool {
 	return ok
 }
 
-const formatSessionTTL = 10 * time.Minute
+// BestVideo returns the largest video format that has a URL, which is
+// usually the highest quality.
+func (r *YtDownloadResult) BestVideo() (YtFormat, bool) {
+	return bestFormat(r.VideoFormats)
+}
 
-type formatSession struct {
-	result    *YtDownloadResult
+// BestAudio returns the largest audio format that has a URL.
+func (r *YtDownloadResult) BestAudio() (YtFormat, bool) {
+	return bestFormat(r.AudioFormats)
+}
+
+// BestAudioM4A returns the largest audio format with the given extension
+// (e.g. "m4a"), falling back to BestAudio when none match. YouTube offers
+// several m4a streams (e.g. 140/139), so picking the largest keeps quality.
+func (r *YtDownloadResult) BestAudioM4A() (YtFormat, bool) {
+	var m4a []YtFormat
+	for _, f := range r.AudioFormats {
+		if f.URL != "" && strings.EqualFold(strings.TrimPrefix(f.Ext, "."), "m4a") {
+			m4a = append(m4a, f)
+		}
+	}
+	if best, ok := bestFormat(m4a); ok {
+		return best, true
+	}
+	return r.BestAudio()
+}
+
+// bestFormat picks the largest format with a URL. Ties and missing sizes
+// fall back to the last usable entry.
+func bestFormat(formats []YtFormat) (YtFormat, bool) {
+	var best YtFormat
+	found := false
+	for _, f := range formats {
+		if f.URL == "" {
+			continue
+		}
+		if !found || f.Filesize >= best.Filesize {
+			best = f
+			found = true
+		}
+	}
+	return best, found
+}
+
+// YTQuery fetches the downloadable formats for a single YouTube video.
+func (c *Client) YTQuery(rawURL string) (*YtDownloadResult, error) {
+	var res YtDownloadResult
+	if err := c.Get("/yt/query", map[string]string{"url": rawURL}, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// --- per-sender picker sessions (format picker and playlist picker) ---
+
+const sessionTTL = 10 * time.Minute
+
+func sessionKey(chatID, senderID string) string { return chatID + "|" + senderID }
+
+// sessionStore is a tiny TTL map keyed by chat+sender, shared by the format
+// and playlist pickers so session expiry lives in one place.
+type sessionStore[T any] struct {
+	mu      sync.Mutex
+	entries map[string]sessionEntry[T]
+}
+
+type sessionEntry[T any] struct {
+	value     T
 	expiresAt time.Time
 }
 
-var (
-	sessionMu      sync.Mutex
-	formatSessions = map[string]formatSession{}
-)
+func newSessionStore[T any]() *sessionStore[T] {
+	return &sessionStore[T]{entries: map[string]sessionEntry[T]{}}
+}
 
-func sessionKey(chatID, senderID string) string { return chatID + "|" + senderID }
+func (s *sessionStore[T]) set(key string, value T) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := time.Now()
+	for k, e := range s.entries {
+		if now.After(e.expiresAt) {
+			delete(s.entries, k)
+		}
+	}
+	s.entries[key] = sessionEntry[T]{value: value, expiresAt: now.Add(sessionTTL)}
+}
+
+func (s *sessionStore[T]) get(key string) (T, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.entries[key]
+	if !ok {
+		return *new(T), false
+	}
+	if time.Now().After(e.expiresAt) {
+		delete(s.entries, key)
+		return *new(T), false
+	}
+	return e.value, true
+}
+
+func (s *sessionStore[T]) clear(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.entries, key)
+}
+
+// --- format picker session ---
+
+var formatSessions = newSessionStore[*YtDownloadResult]()
 
 // SetFormats remembers a picker result for a user, so their next reply with
 // a format ID can be resolved without tracking the picker message ID.
 func SetFormats(chatID, senderID string, result *YtDownloadResult) {
-	sessionMu.Lock()
-	defer sessionMu.Unlock()
-
-	now := time.Now()
-	for key, s := range formatSessions {
-		if now.After(s.expiresAt) {
-			delete(formatSessions, key)
-		}
-	}
-	formatSessions[sessionKey(chatID, senderID)] = formatSession{
-		result:    result,
-		expiresAt: now.Add(formatSessionTTL),
-	}
+	formatSessions.set(sessionKey(chatID, senderID), result)
 }
 
 func GetFormats(chatID, senderID string) (*YtDownloadResult, bool) {
-	sessionMu.Lock()
-	defer sessionMu.Unlock()
-
-	key := sessionKey(chatID, senderID)
-	s, ok := formatSessions[key]
-	if !ok {
-		return nil, false
-	}
-	if time.Now().After(s.expiresAt) {
-		delete(formatSessions, key)
-		return nil, false
-	}
-	return s.result, true
+	return formatSessions.get(sessionKey(chatID, senderID))
 }

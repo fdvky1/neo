@@ -26,11 +26,11 @@ func TestPlaylistSessionLifecycle(t *testing.T) {
 
 func TestPlaylistSessionExpires(t *testing.T) {
 	SetPlaylistSession("chat", "user", "u", 1, &YtPlaylistResult{})
-	playlistMu.Lock()
-	s := playlistSessions[sessionKey("chat", "user")]
+	playlistSessions.mu.Lock()
+	s := playlistSessions.entries[sessionKey("chat", "user")]
 	s.expiresAt = time.Now().Add(-time.Second)
-	playlistSessions[sessionKey("chat", "user")] = s
-	playlistMu.Unlock()
+	playlistSessions.entries[sessionKey("chat", "user")] = s
+	playlistSessions.mu.Unlock()
 
 	if _, ok := GetPlaylistSession("chat", "user"); ok {
 		t.Error("expired session returned")

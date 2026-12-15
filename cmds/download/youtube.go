@@ -68,8 +68,8 @@ var YouTube = &core.Command{
 		}
 
 		ctx.Send("🔎 Mengambil daftar format...")
-		var res api.YtDownloadResult
-		if err := api.Default().Get("/yt/query", map[string]string{"url": url}, &res); err != nil {
+		res, err := api.Default().YTQuery(url)
+		if err != nil {
 			ctx.Reply("❌ Gagal mengambil data video: " + err.Error())
 			return
 		}
@@ -79,6 +79,6 @@ var YouTube = &core.Command{
 			return
 		}
 
-		helper.SendFormatPicker(ctx, &res)
+		helper.SendFormatPicker(ctx, res)
 	},
 }
