@@ -206,26 +206,12 @@ func circleMask(diameter, radius int) *image.Alpha {
 	mask := image.NewAlpha(image.Rect(0, 0, diameter, diameter))
 	center := float64(diameter) / 2
 	r := float64(radius)
-	r2 := r * r
 	for y := 0; y < diameter; y++ {
-		dy := float64(y) + 0.5 - center
 		for x := 0; x < diameter; x++ {
-			dx := float64(x) + 0.5 - center
-			d2 := dx*dx + dy*dy
-			if d2 >= r2+2*r {
-				continue
+			c := circleCoverage(float64(x)+0.5-center, float64(y)+0.5-center, r)
+			if c > 0 {
+				mask.SetAlpha(x, y, color.Alpha{A: uint8(c * 255)})
 			}
-			coverage := 1.0
-			if d2 > r2-2*r {
-				coverage = r - math.Sqrt(d2) + 0.5
-				if coverage <= 0 {
-					continue
-				}
-				if coverage > 1 {
-					coverage = 1
-				}
-			}
-			mask.SetAlpha(x, y, color.Alpha{A: uint8(coverage * 255)})
 		}
 	}
 	return mask
@@ -235,32 +221,39 @@ func circleMask(diameter, radius int) *image.Alpha {
 func fillCircle(dst *image.RGBA, cx, cy, radius int, c color.RGBA) {
 	centerX, centerY := float64(cx), float64(cy)
 	r := float64(radius)
-	r2 := r * r
 	bounds := dst.Bounds()
 	for y := cy - radius - 1; y <= cy+radius+1; y++ {
-		dy := float64(y) + 0.5 - centerY
 		for x := cx - radius - 1; x <= cx+radius+1; x++ {
 			if x < bounds.Min.X || x >= bounds.Max.X || y < bounds.Min.Y || y >= bounds.Max.Y {
 				continue
 			}
-			dx := float64(x) + 0.5 - centerX
-			d2 := dx*dx + dy*dy
-			if d2 >= r2+2*r {
-				continue
+			coverage := circleCoverage(float64(x)+0.5-centerX, float64(y)+0.5-centerY, r)
+			if coverage > 0 {
+				blendPixel(dst, x, y, c, coverage)
 			}
-			coverage := 1.0
-			if d2 > r2-2*r {
-				coverage = r - math.Sqrt(d2) + 0.5
-				if coverage <= 0 {
-					continue
-				}
-				if coverage > 1 {
-					coverage = 1
-				}
-			}
-			blendPixel(dst, x, y, c, coverage)
 		}
 	}
+}
+
+// circleCoverage returns how much of a pixel centred at (dx, dy) from the
+// circle's centre lies inside a circle of radius r.
+func circleCoverage(dx, dy, r float64) float64 {
+	d2 := dx*dx + dy*dy
+	r2 := r * r
+	if d2 >= r2+2*r {
+		return 0
+	}
+	if d2 > r2-2*r {
+		coverage := r - math.Sqrt(d2) + 0.5
+		if coverage <= 0 {
+			return 0
+		}
+		if coverage > 1 {
+			return 1
+		}
+		return coverage
+	}
+	return 1
 }
 
 func blendPixel(dst *image.RGBA, x, y int, c color.RGBA, coverage float64) {

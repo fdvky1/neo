@@ -1,8 +1,6 @@
 package database
 
 import (
-	"log"
-
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -10,32 +8,35 @@ import (
 // to look it up by filter.
 const settingsID = "botsettings0001"
 
+func loadSettings() (*core.Record, bool) {
+	return findOne(colSettings, "id = {:id}", map[string]any{"id": settingsID})
+}
+
+func settingsRecord() *core.Record {
+	rec, found := loadSettings()
+	if found {
+		return rec
+	}
+	rec = findOrNew(colSettings, "id = {:id}", map[string]any{"id": settingsID})
+	if rec != nil {
+		rec.Id = settingsID
+	}
+	return rec
+}
+
 // LoadRunning reports whether the bot was running when the process last
 // stopped. Missing row (first start) means stopped.
 func LoadRunning() bool {
-	rec, found := findOne(colSettings, "id = {:id}", map[string]any{"id": settingsID})
+	rec, found := loadSettings()
 	return found && rec.GetBool("running")
 }
 
 // SaveRunning persists the start/stop intent so a restart restores it.
 func SaveRunning(running bool) {
-	rec, found := findOne(colSettings, "id = {:id}", map[string]any{"id": settingsID})
-	if found {
-		if rec.GetBool("running") == running {
-			return
-		}
-		rec.Set("running", running)
-		saveRecord(rec)
+	rec := settingsRecord()
+	if rec == nil || (!rec.IsNew() && rec.GetBool("running") == running) {
 		return
 	}
-
-	col, err := App.FindCollectionByNameOrId(colSettings)
-	if err != nil {
-		log.Printf("database: collection %s: %v", colSettings, err)
-		return
-	}
-	rec = core.NewRecord(col)
-	rec.Id = settingsID
 	rec.Set("running", running)
 	saveRecord(rec)
 }
@@ -48,7 +49,7 @@ type BroadcastSettings struct {
 
 // LoadBroadcast returns the last broadcast draft held in the dashboard.
 func LoadBroadcast() BroadcastSettings {
-	rec, found := findOne(colSettings, "id = {:id}", map[string]any{"id": settingsID})
+	rec, found := loadSettings()
 	if !found {
 		return BroadcastSettings{}
 	}
@@ -60,20 +61,10 @@ func LoadBroadcast() BroadcastSettings {
 
 // SaveBroadcast stores the dashboard's broadcast draft.
 func SaveBroadcast(s BroadcastSettings) {
-	rec, found := findOne(colSettings, "id = {:id}", map[string]any{"id": settingsID})
-	if found {
-		rec.Set("broadcast", s.Text)
-		rec.Set("broadcast_group_only", s.GroupOnly)
-		saveRecord(rec)
+	rec := settingsRecord()
+	if rec == nil {
 		return
 	}
-	col, err := App.FindCollectionByNameOrId(colSettings)
-	if err != nil {
-		log.Printf("database: collection %s: %v", colSettings, err)
-		return
-	}
-	rec = core.NewRecord(col)
-	rec.Id = settingsID
 	rec.Set("broadcast", s.Text)
 	rec.Set("broadcast_group_only", s.GroupOnly)
 	saveRecord(rec)

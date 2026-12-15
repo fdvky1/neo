@@ -14,7 +14,6 @@ import (
 	"neo/greeting"
 
 	"go.mau.fi/whatsmeow"
-	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -130,7 +129,7 @@ func (h *Handler) EventHandler(client *whatsmeow.Client) func(any) {
 		case *events.Message:
 			go h.processMessage(client, evt)
 		case *events.PushName:
-			jid, lid := splitIdentities(evt.JID, evt.JIDAlt)
+			jid, lid := hc.SplitIdentities(evt.JID, evt.JIDAlt)
 			go database.UpdatePushName(jid, lid, evt.NewPushName)
 		case *events.GroupInfo:
 			if evt.Name != nil {
@@ -183,21 +182,21 @@ func (h *Handler) processMessage(client *whatsmeow.Client, evt *events.Message) 
 	}
 
 	// Every sender who reaches a command is remembered, in groups and DMs.
-	jid, lid := splitIdentities(evt.Info.Sender, evt.Info.SenderAlt)
+	jid, lid := hc.Identities(evt)
 	database.TrackUser(jid, lid, evt.Info.PushName)
 	if evt.Info.IsGroup {
 		database.TrackGroup(evt.Info.Chat.String(), "", "")
 	}
 
-	// if command == nil {
-	// 	sendText(client, evt, fmt.Sprintf("❓ Perintah *%s* tidak dikenal.\n\nKetik %shelp untuk melihat daftar perintah.", cmd, prefix))
-	// 	return
-	// }
-
+	// Unknown words are ignored, so ordinary text never gets a "not found"
+	// reply. Only registered commands have a Run to call.
+	if command == nil {
+		return
+	}
 	ctx.SetCommandInfo(command.Detail(prefix))
 
 	if msg := CheckCommandPermissions(client, command, evt); msg != "" {
-		sendText(client, evt, msg)
+		hc.NewCtx(client, evt, prefix, cmd, args).Send(msg)
 		return
 	}
 
@@ -253,17 +252,6 @@ func syncGroups(client *whatsmeow.Client) {
 	for _, g := range groups {
 		database.TrackGroup(g.JID.String(), "", g.Name)
 	}
-}
-
-// splitIdentities separates a user's phone-number JID from their LID. In LID
-// chats the sender itself is the LID and the alt address is the phone number,
-// so the two are swapped into (jid, lid) either way. Empty when unknown.
-func splitIdentities(primary, alt waTypes.JID) (jid, lid string) {
-	primary, alt = primary.ToNonAD(), alt.ToNonAD()
-	if primary.Server == waTypes.HiddenUserServer {
-		return alt.String(), primary.String()
-	}
-	return primary.String(), alt.String()
 }
 
 func formatSenderInfo(evt *events.Message) string {

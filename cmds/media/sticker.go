@@ -1,7 +1,6 @@
 package media
 
 import (
-	"context"
 	"os"
 	"path"
 	"strings"
@@ -86,7 +85,7 @@ var Sticker = &core.Command{
 				ctx.Usage("Opsi -a (stiker bersuara) hanya untuk video yang punya suara.")
 				return
 			}
-			data, err := ctx.Client().Download(context.Background(), downloadable)
+			data, err := ctx.DownloadMessage(downloadable)
 			if err != nil {
 				ctx.Reply("❌ Gagal mengunduh video: " + err.Error())
 				return
@@ -95,7 +94,7 @@ var Sticker = &core.Command{
 			return
 		}
 
-		data, err := ctx.Client().Download(context.Background(), downloadable)
+		data, err := ctx.DownloadMessage(downloadable)
 		if err != nil {
 			ctx.Reply("❌ Gagal mengunduh media: " + err.Error())
 			return
@@ -253,7 +252,7 @@ func audioStickerMiddleware(ctx *hc.Ctx) bool {
 	args, _ := splitAudioFlag(ctx.Arguments())
 	packName, publisher := stickerMeta(args)
 
-	audioData, err := ctx.Client().Download(context.Background(), source)
+	audioData, err := ctx.DownloadMessage(source)
 	if err != nil {
 		ctx.Reply("❌ Gagal mengunduh audio: " + err.Error())
 		return true
@@ -271,7 +270,7 @@ func audioStickerMiddleware(ctx *hc.Ctx) bool {
 		return true
 	}
 
-	webpData, err := ctx.Client().Download(context.Background(), sticker)
+	webpData, err := ctx.DownloadMessage(sticker)
 	if err != nil {
 		ctx.Reply("❌ Gagal mengunduh stiker: " + err.Error())
 		return true

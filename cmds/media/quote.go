@@ -98,7 +98,7 @@ var Quote = &core.Command{
 		textArgs := strings.Join(words, " ")
 		text := textArgs
 		if text == "" {
-			text = hc.GetQuotedText(quoted)
+			text = hc.Text(quoted)
 		}
 		if text == "" {
 			ctx.Usage("Teks kutipan kosong.")
@@ -128,7 +128,7 @@ var Quote = &core.Command{
 
 		var replyMsg *quoteReplyMessage
 		if textArgs != "" && hasQuotedSender {
-			if quotedText := hc.GetQuotedText(quoted); quotedText != "" {
+			if quotedText := hc.Text(quoted); quotedText != "" {
 				replyMsg = &quoteReplyMessage{
 					ChatID: quotedSenderJID.User,
 					Name:   quotedSenderName,

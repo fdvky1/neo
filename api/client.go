@@ -92,6 +92,28 @@ func apiError(status int, body []byte) error {
 	return fmt.Errorf("api %d: %s", status, strings.TrimSpace(string(body)))
 }
 
+const browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"
+
+// browserRequest builds a GET request with browser-like headers to avoid
+// getting throttled or blocked by CDNs like googlevideo.
+func browserRequest(rawURL string) (*http.Request, error) {
+	req, err := http.NewRequest("GET", rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", browserUA)
+	req.Header.Set("DNT", "1")
+	req.Header.Set("Upgrade-Insecure-Requests", "1")
+	return req, nil
+}
+
+func resolveMIME(header string, data []byte) string {
+	if header == "" || header == "application/octet-stream" {
+		return mimetype.Detect(data).String()
+	}
+	return header
+}
+
 // Download fetches a URL and returns the raw bytes and MIME type.
 func Download(rawURL string) ([]byte, string, error) {
 	// fast-path for googlevideo.com to bypass throttling via chunked requests
@@ -99,16 +121,10 @@ func Download(rawURL string) ([]byte, string, error) {
 		return downloadChunked(rawURL)
 	}
 
-	req, err := http.NewRequest("GET", rawURL, nil)
+	req, err := browserRequest(rawURL)
 	if err != nil {
 		return nil, "", fmt.Errorf("download request: %w", err)
 	}
-
-	// Add standard browser headers to avoid getting throttled/blocked
-	// by CDNs like googlevideo.
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-	req.Header.Set("DNT", "1")
-	req.Header.Set("Upgrade-Insecure-Requests", "1")
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -134,11 +150,7 @@ func Download(rawURL string) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("download too large: over %d bytes", MaxDownloadBytes)
 	}
 
-	if mime == "" || mime == "application/octet-stream" {
-		mime = mimetype.Detect(data).String()
-	}
-
-	return data, mime, nil
+	return data, resolveMIME(mime, data), nil
 }
 
 func downloadChunked(rawURL string) ([]byte, string, error) {
@@ -149,14 +161,10 @@ func downloadChunked(rawURL string) ([]byte, string, error) {
 	var mime string
 
 	for {
-		req, err := http.NewRequest("GET", rawURL, nil)
+		req, err := browserRequest(rawURL)
 		if err != nil {
 			return nil, "", err
 		}
-
-		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-		req.Header.Set("DNT", "1")
-		req.Header.Set("Upgrade-Insecure-Requests", "1")
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+chunkSize-1))
 
 		resp, err := httpClient.Do(req)
@@ -200,10 +208,5 @@ func downloadChunked(rawURL string) ([]byte, string, error) {
 		offset += len(data)
 	}
 
-	detectedMime := mime
-	if detectedMime == "" || detectedMime == "application/octet-stream" {
-		detectedMime = mimetype.Detect(buf.Bytes()).String()
-	}
-
-	return buf.Bytes(), detectedMime, nil
+	return buf.Bytes(), resolveMIME(mime, buf.Bytes()), nil
 }

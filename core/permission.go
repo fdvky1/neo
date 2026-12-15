@@ -6,10 +6,8 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
-	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
 	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
-	"google.golang.org/protobuf/proto"
 )
 
 type Permission string
@@ -95,13 +93,4 @@ func permissionText(perms []Permission) string {
 		}
 	}
 	return strings.Join(parts, ", ")
-}
-
-// sendText sends a plain text reply, so the caller gets feedback instead of silence.
-func sendText(client *whatsmeow.Client, evt *events.Message, text string) {
-	client.SendMessage(context.Background(), evt.Info.Chat, &waE2E.Message{
-		ExtendedTextMessage: &waE2E.ExtendedTextMessage{
-			Text: proto.String(text),
-		},
-	})
 }

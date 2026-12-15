@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"math/big"
 )
 
 type StickerMetadata struct {
@@ -16,20 +15,6 @@ type StickerMetadata struct {
 	Publisher string   `json:"sticker-pack-publisher"`
 	Emojis    []string `json:"emojis,omitempty"`
 	SoundSHA  string   `json:"sound-sha256,omitempty"`
-}
-
-func writeUIntLE(buffer []byte, value, offset, byteLength int64) {
-	slice := make([]byte, byteLength)
-	val := new(big.Int)
-	val.SetUint64(uint64(value))
-	valBytes := val.Bytes()
-
-	tmp := make([]byte, len(valBytes))
-	for i := range valBytes {
-		tmp[i] = valBytes[len(valBytes)-1-i]
-	}
-	copy(slice, tmp)
-	copy(buffer[offset:], slice)
 }
 
 func createMetadataBytes(packName, publisher, soundSHA string) []byte {
@@ -51,10 +36,8 @@ func createMetadataBytes(packName, publisher, soundSHA string) []byte {
 	}
 
 	bit := []byte{0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x00}
-	bit = append(bit, exifJson...)
-	writeUIntLE(bit, int64(len(exifJson)), 14, 4)
-
-	return bit
+	binary.LittleEndian.PutUint32(bit[14:18], uint32(len(exifJson)))
+	return append(bit, exifJson...)
 }
 
 // InjectExif takes raw WebP bytes and constructs a new WebP RIFF byte slice containing the EXIF metadata

@@ -1,11 +1,5 @@
 package database
 
-import (
-	"log"
-
-	"github.com/pocketbase/pocketbase/core"
-)
-
 // AntiRevokeEnabled reports whether a group has anti-revoke switched on.
 func AntiRevokeEnabled(jid string) bool {
 	if App == nil || jid == "" {
@@ -24,20 +18,13 @@ func SetAntiRevoke(jid string, enabled bool) {
 	trackMu.Lock()
 	defer trackMu.Unlock()
 
-	rec, found := findOne(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
-	if !found {
-		col, err := App.FindCollectionByNameOrId(colGroups)
-		if err != nil {
-			log.Printf("database: collection %s: %v", colGroups, err)
-			return
-		}
-		rec = core.NewRecord(col)
-		rec.Set("jid", jid)
-		rec.Set("anti_revoke", enabled)
-		saveRecord(rec)
+	rec := findOrNew(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+	if rec == nil {
 		return
 	}
-	if rec.GetBool("anti_revoke") == enabled {
+	if rec.IsNew() {
+		rec.Set("jid", jid)
+	} else if rec.GetBool("anti_revoke") == enabled {
 		return
 	}
 	rec.Set("anti_revoke", enabled)

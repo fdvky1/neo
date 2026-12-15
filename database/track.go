@@ -29,6 +29,20 @@ func findOne(collection, filter string, params map[string]any) (*core.Record, bo
 	return rec, err == nil
 }
 
+// findOrNew returns the matching record, or a new unsaved one for the
+// collection so callers can create it by saving.
+func findOrNew(collection, filter string, params map[string]any) *core.Record {
+	if rec, found := findOne(collection, filter, params); found {
+		return rec
+	}
+	col, err := App.FindCollectionByNameOrId(collection)
+	if err != nil {
+		log.Printf("database: collection %s: %v", collection, err)
+		return nil
+	}
+	return core.NewRecord(col)
+}
+
 // TrackUser records a command sender, creating the record on first sight.
 func TrackUser(jid, lid, pushName string) {
 	if App == nil || (jid == "" && lid == "") {
@@ -37,12 +51,11 @@ func TrackUser(jid, lid, pushName string) {
 	trackMu.Lock()
 	defer trackMu.Unlock()
 
-	rec, found := findByIdentity(colUsers, jid, lid)
-	if !found {
-		createRecord(colUsers, map[string]any{"jid": jid, "lid": lid, "push_name": pushName})
+	if rec, found := findByIdentity(colUsers, jid, lid); found {
+		updateIdentity(rec, jid, lid, "push_name", pushName)
 		return
 	}
-	updateIdentity(rec, jid, lid, "push_name", pushName)
+	createRecord(colUsers, map[string]any{"jid": jid, "lid": lid, "push_name": pushName})
 }
 
 // UpdatePushName refreshes the name of a known user without adding people who

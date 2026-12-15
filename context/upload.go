@@ -2,7 +2,6 @@ package context
 
 import (
 	stdctx "context"
-	"strings"
 	"time"
 
 	"github.com/gabriel-vasile/mimetype"
@@ -103,40 +102,43 @@ func (c *Ctx) UploadSticker(bytes []byte) (*waE2E.StickerMessage, error) {
 	}, nil
 }
 
-func (c *Ctx) SendImage(bytes []byte, caption string) {
-	img, err := c.UploadImage(bytes, caption)
+// sendUpload runs build and sends its message, replying with the error when
+// the upload fails.
+func (c *Ctx) sendUpload(kind string, build func() (*waE2E.Message, error)) {
+	msg, err := build()
 	if err != nil {
-		c.Reply("Failed to upload image: " + err.Error())
+		c.Reply("Failed to upload " + kind + ": " + err.Error())
 		return
 	}
-	c.SendMessage(&waE2E.Message{ImageMessage: img})
+	c.SendMessage(msg)
+}
+
+func (c *Ctx) SendImage(bytes []byte, caption string) {
+	c.sendUpload("image", func() (*waE2E.Message, error) {
+		img, err := c.UploadImage(bytes, caption)
+		return &waE2E.Message{ImageMessage: img}, err
+	})
 }
 
 func (c *Ctx) SendVideo(bytes []byte, caption string) {
-	vid, err := c.UploadVideo(bytes, caption)
-	if err != nil {
-		c.Reply("Failed to upload video: " + err.Error())
-		return
-	}
-	c.SendMessage(&waE2E.Message{VideoMessage: vid})
+	c.sendUpload("video", func() (*waE2E.Message, error) {
+		vid, err := c.UploadVideo(bytes, caption)
+		return &waE2E.Message{VideoMessage: vid}, err
+	})
 }
 
 func (c *Ctx) SendAudio(bytes []byte) {
-	aud, err := c.UploadAudio(bytes)
-	if err != nil {
-		c.Reply("Failed to upload audio: " + err.Error())
-		return
-	}
-	c.SendMessage(&waE2E.Message{AudioMessage: aud})
+	c.sendUpload("audio", func() (*waE2E.Message, error) {
+		aud, err := c.UploadAudio(bytes)
+		return &waE2E.Message{AudioMessage: aud}, err
+	})
 }
 
 func (c *Ctx) SendDocument(bytes []byte, title, filename string) {
-	doc, err := c.UploadDocument(bytes, title, filename)
-	if err != nil {
-		c.Reply("Failed to upload document: " + err.Error())
-		return
-	}
-	c.SendMessage(&waE2E.Message{DocumentMessage: doc})
+	c.sendUpload("document", func() (*waE2E.Message, error) {
+		doc, err := c.UploadDocument(bytes, title, filename)
+		return &waE2E.Message{DocumentMessage: doc}, err
+	})
 }
 
 func (c *Ctx) SendAudioSticker(webp, audio []byte, seconds uint32, width, height uint32, animated bool) error {
@@ -173,19 +175,8 @@ func (c *Ctx) SendAudioSticker(webp, audio []byte, seconds uint32, width, height
 }
 
 func (c *Ctx) SendSticker(bytes []byte) {
-	sticker, err := c.UploadSticker(bytes)
-	if err != nil {
-		c.Reply("Failed to upload sticker: " + err.Error())
-		return
-	}
-	c.SendMessage(&waE2E.Message{StickerMessage: sticker})
-}
-
-func matchExtension(ext string, list []string) bool {
-	for _, e := range list {
-		if strings.EqualFold(ext, e) {
-			return true
-		}
-	}
-	return false
+	c.sendUpload("sticker", func() (*waE2E.Message, error) {
+		sticker, err := c.UploadSticker(bytes)
+		return &waE2E.Message{StickerMessage: sticker}, err
+	})
 }

@@ -33,9 +33,9 @@ func TestParseGreetingOption(t *testing.T) {
 // would silently disable leave.
 func TestGreetingOptionPointers(t *testing.T) {
 	welcomeOnly, _ := parseGreetingOption("welcome")
-	if welcomeOnly.welcomePtr() == nil || welcomeOnly.leavePtr() != nil {
+	if welcomeOnly.welcomePtr(true) == nil || welcomeOnly.leavePtr(true) != nil {
 		t.Errorf("welcome pointers = (%v, %v), want (set, nil)",
-			welcomeOnly.welcomePtr(), welcomeOnly.leavePtr())
+			welcomeOnly.welcomePtr(true), welcomeOnly.leavePtr(true))
 	}
 
 	off := welcomeOnly.welcomePtr(false)

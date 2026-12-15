@@ -24,25 +24,25 @@ type YtDownloadResult struct {
 	VideoID      string     `json:"videoId"`
 }
 
-// Find returns the format with the given ID. Audio formats are only
-// considered when no video format matches.
-func (r *YtDownloadResult) Find(formatID string) (YtFormat, bool, bool) {
+// Find returns the downloadable format with the given ID. Video formats win
+// over audio formats when both share an ID.
+func (r *YtDownloadResult) Find(formatID string) (YtFormat, bool) {
 	for _, f := range r.VideoFormats {
 		if f.FormatID == formatID && f.URL != "" {
-			return f, false, true
+			return f, true
 		}
 	}
 	for _, f := range r.AudioFormats {
 		if f.FormatID == formatID && f.URL != "" {
-			return f, true, true
+			return f, true
 		}
 	}
-	return YtFormat{}, false, false
+	return YtFormat{}, false
 }
 
 // HasFormatID reports whether formatID is downloadable.
 func (r *YtDownloadResult) HasFormatID(formatID string) bool {
-	_, _, ok := r.Find(formatID)
+	_, ok := r.Find(formatID)
 	return ok
 }
 

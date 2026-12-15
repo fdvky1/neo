@@ -1,11 +1,5 @@
 package database
 
-import (
-	"log"
-
-	"github.com/pocketbase/pocketbase/core"
-)
-
 // Greeting is a group's welcome/leave configuration. Empty texts mean the
 // caller should fall back to its built-in defaults.
 type Greeting struct {
@@ -43,26 +37,14 @@ func SetGreetingEnabled(jid string, welcome, leave *bool) {
 	trackMu.Lock()
 	defer trackMu.Unlock()
 
-	rec, found := findOne(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
-	if !found {
-		col, err := App.FindCollectionByNameOrId(colGroups)
-		if err != nil {
-			log.Printf("database: collection %s: %v", colGroups, err)
-			return
-		}
-		rec = core.NewRecord(col)
-		rec.Set("jid", jid)
-		if welcome != nil {
-			rec.Set("welcome", *welcome)
-		}
-		if leave != nil {
-			rec.Set("leave", *leave)
-		}
-		saveRecord(rec)
+	rec := findOrNew(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+	if rec == nil {
 		return
 	}
-
-	changed := false
+	changed := rec.IsNew()
+	if rec.IsNew() {
+		rec.Set("jid", jid)
+	}
 	if welcome != nil && rec.GetBool("welcome") != *welcome {
 		rec.Set("welcome", *welcome)
 		changed = true
@@ -85,17 +67,14 @@ func SetGreetingText(jid, field, text string) {
 	trackMu.Lock()
 	defer trackMu.Unlock()
 
-	rec, found := findOne(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
-	if !found {
-		col, err := App.FindCollectionByNameOrId(colGroups)
-		if err != nil {
-			log.Printf("database: collection %s: %v", colGroups, err)
-			return
-		}
-		rec = core.NewRecord(col)
+	rec := findOrNew(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+	if rec == nil {
+		return
+	}
+	if rec.IsNew() {
 		rec.Set("jid", jid)
 	}
-	if rec.GetString(field) == text {
+	if rec.GetString(field) == text && !rec.IsNew() {
 		return
 	}
 	rec.Set(field, text)

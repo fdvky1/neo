@@ -58,18 +58,12 @@ func init() {
 func LoadCache() {
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
-
-	var filters = database.LoadFilters()
-
-	filterCache = make(map[string]map[string]string, len(filters))
-	for chatID, entries := range filters {
-		filterCache[chatID] = entries
-	}
+	filterCache = database.LoadFilters()
 }
 
 func HandleFilterCommand(ctx *hc.Ctx) {
 	action := strings.ToLower(ctx.Arg(0))
-	payload := strings.TrimSpace(strings.Join(ctx.Arguments()[min(1, len(ctx.Arguments())):], " "))
+	payload := strings.TrimSpace(ctx.ArgsFrom(1))
 	chatID := ctx.ChatJID().String()
 
 	switch action {

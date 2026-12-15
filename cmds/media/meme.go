@@ -2,7 +2,6 @@ package media
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -61,7 +60,7 @@ var Meme = &core.Command{
 			return
 		}
 
-		data, err := ctx.Client().Download(context.Background(), downloadable)
+		data, err := ctx.DownloadMessage(downloadable)
 		if err != nil {
 			ctx.Reply("❌ Gagal mengunduh foto: " + err.Error())
 			return

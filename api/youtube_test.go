@@ -11,11 +11,11 @@ func TestYtDownloadResultFind(t *testing.T) {
 		AudioFormats: []YtFormat{{FormatID: "140", URL: "a"}},
 	}
 
-	if _, isAudio, ok := res.Find("18"); !ok || isAudio {
-		t.Errorf("Find(18) = ok %v, audio %v; want video", ok, isAudio)
+	if _, ok := res.Find("18"); !ok {
+		t.Error("Find(18) = false, want video format")
 	}
-	if _, isAudio, ok := res.Find("140"); !ok || !isAudio {
-		t.Errorf("Find(140) = ok %v, audio %v; want audio", ok, isAudio)
+	if _, ok := res.Find("140"); !ok {
+		t.Error("Find(140) = false, want audio format")
 	}
 	// Format 22 exists but has no URL, so it is not downloadable.
 	if res.HasFormatID("22") {

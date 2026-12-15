@@ -10,17 +10,6 @@ import (
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
 )
 
-// ConvertToMP3 converts audio to mp3. Audio downloads no longer convert
-// (m4a plays on WhatsApp as-is), so this is kept for callers that need an
-// explicit mp3 file.
-func ConvertToMP3(data []byte) ([]byte, error) {
-	out, err := runFFmpeg(data, "-f", "mp3", "-ab", "128k", "pipe:1")
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // SendMedia uploads data as the WhatsApp media type matching its MIME type.
 // WhatsApp only plays mp4/3gp video and mp4/ogg/mp3 audio; other containers are
 // sent as a document instead of failing to render.
@@ -81,7 +70,7 @@ func SanitizeFilename(name string) string {
 	return name
 }
 
-// FormatList renders the format picker text shared by YouTube and Facebook.
+// FormatList renders the YouTube format picker text.
 func FormatList(res *api.YtDownloadResult) string {
 	var b strings.Builder
 	b.WriteString("🎬 *" + res.Title + "*\n")
@@ -133,7 +122,7 @@ func SendFormatPicker(ctx *hc.Ctx, res *api.YtDownloadResult) {
 
 // SendSelectedFormat downloads and sends the format the user picked.
 func SendSelectedFormat(ctx *hc.Ctx, res *api.YtDownloadResult, formatID, caption string) {
-	f, _, ok := res.Find(formatID)
+	f, ok := res.Find(formatID)
 	if !ok {
 		ctx.Reply("❌ Format *" + formatID + "* tidak tersedia. Balas daftar format dengan kode yang ada.")
 		return

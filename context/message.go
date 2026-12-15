@@ -89,11 +89,6 @@ func GetQuotedStanzaID(m *waE2E.Message) string {
 	return GetContextInfo(m).GetStanzaID()
 }
 
-// GetQuotedText extracts text from a quoted message.
-func GetQuotedText(m *waE2E.Message) string {
-	return Text(m)
-}
-
 // Text returns the text or caption carried by a message, unwrapping any
 // view-once, ephemeral or document wrapper first.
 func Text(m *waE2E.Message) string {
@@ -171,7 +166,12 @@ func SenderName(evt *events.Message) string {
 // the sender itself is the LID and the alt address is the phone number, so the
 // two are swapped into (jid, lid) either way. Empty when unknown.
 func Identities(evt *events.Message) (jid, lid string) {
-	primary, alt := evt.Info.Sender.ToNonAD(), evt.Info.SenderAlt.ToNonAD()
+	return SplitIdentities(evt.Info.Sender, evt.Info.SenderAlt)
+}
+
+// SplitIdentities is Identities for raw JID pairs, e.g. PushName events.
+func SplitIdentities(primary, alt waTypes.JID) (jid, lid string) {
+	primary, alt = primary.ToNonAD(), alt.ToNonAD()
 	if primary.Server == waTypes.HiddenUserServer {
 		return alt.String(), primary.String()
 	}

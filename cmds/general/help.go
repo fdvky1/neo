@@ -22,15 +22,11 @@ var (
 	menuOnce   sync.Once
 )
 
-// buildMenuCache generates the static portion of the help menu with a {{PREFIX}} placeholder
-func buildMenuCache() {
-	var sb strings.Builder
-
-	// Categories follow registration order so the menu wording stays the same
-	// across restarts; commands inside a category are sorted.
+// commandsByCategory groups visible commands by category in registration
+// order, so the menu wording stays stable across restarts.
+func commandsByCategory() (cats []string, byCat map[string][]*core.Command) {
 	cmds := core.Default.GetCommands()
-	cats := make([]string, 0, len(cmds))
-	cmdMap := make(map[string][]string, len(cmds))
+	byCat = make(map[string][]*core.Command, len(cmds))
 	for _, cmd := range cmds {
 		if cmd.Hidden {
 			continue
@@ -39,14 +35,23 @@ func buildMenuCache() {
 		if cat == "" {
 			cat = "general"
 		}
-		if _, seen := cmdMap[cat]; !seen {
+		if _, seen := byCat[cat]; !seen {
 			cats = append(cats, cat)
 		}
-		cmdMap[cat] = append(cmdMap[cat], cmd.Name)
+		byCat[cat] = append(byCat[cat], cmd)
 	}
+	return cats, byCat
+}
 
+// buildMenuCache generates the static portion of the help menu with a {{PREFIX}} placeholder
+func buildMenuCache() {
+	var sb strings.Builder
+	cats, byCat := commandsByCategory()
 	for _, cat := range cats {
-		names := cmdMap[cat]
+		names := make([]string, 0, len(byCat[cat]))
+		for _, cmd := range byCat[cat] {
+			names = append(names, cmd.Name)
+		}
 		sort.Strings(names)
 		sb.WriteString(fmt.Sprintf("\n*📃%s*\n", strings.ToUpper(cat)))
 		for i, cmdName := range names {
@@ -143,23 +148,7 @@ var List = &core.Command{
 	Description: "Menampilkan daftar perintah beserta kegunaannya",
 	Hidden:      true,
 	Run: func(ctx *hc.Ctx) {
-		cmds := core.Default.GetCommands()
-		cats := make([]string, 0, len(cmds))
-		byCat := make(map[string][]*core.Command, len(cmds))
-		for _, cmd := range cmds {
-			if cmd.Hidden {
-				continue
-			}
-			cat := cmd.Category
-			if cat == "" {
-				cat = "general"
-			}
-			if _, seen := byCat[cat]; !seen {
-				cats = append(cats, cat)
-			}
-			byCat[cat] = append(byCat[cat], cmd)
-		}
-
+		cats, byCat := commandsByCategory()
 		var b strings.Builder
 		b.WriteString("📚 *Daftar perintah*\n")
 		for _, cat := range cats {

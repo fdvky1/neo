@@ -18,26 +18,18 @@ type greetingOption struct {
 
 // welcomePtr returns the switch value to write, or nil when this option does
 // not touch it. Passing nil is what lets /enable welcome leave `leave` alone.
-func (o greetingOption) welcomePtr(on ...bool) *bool {
+func (o greetingOption) welcomePtr(on bool) *bool {
 	if !o.welcome {
 		return nil
 	}
-	value := true
-	if len(on) > 0 {
-		value = on[0]
-	}
-	return &value
+	return &on
 }
 
-func (o greetingOption) leavePtr(on ...bool) *bool {
+func (o greetingOption) leavePtr(on bool) *bool {
 	if !o.leave {
 		return nil
 	}
-	value := true
-	if len(on) > 0 {
-		value = on[0]
-	}
-	return &value
+	return &on
 }
 
 func (o greetingOption) label() string {
@@ -72,8 +64,9 @@ func parseGreetingOption(arg string) (greetingOption, bool) {
 
 // greetingStatus replies with the group's current greeting configuration.
 func greetingStatus(ctx *hc.Ctx) {
-	cfg := database.LoadGreeting(ctx.ChatJID().String())
-	antiRevoke := database.AntiRevokeEnabled(ctx.ChatJID().String())
+	jid := ctx.ChatJID().String()
+	cfg := database.LoadGreeting(jid)
+	antiRevoke := database.AntiRevokeEnabled(jid)
 	prefix := ctx.Prefix()
 	if prefix == "" {
 		prefix = "."
@@ -96,6 +89,38 @@ func onOff(v bool) string {
 	return "nonaktif ❌"
 }
 
+// greetingToggle is shared by /enable and /disable.
+func greetingToggle(on bool) core.CommandFunc {
+	return func(ctx *hc.Ctx) {
+		arg := ctx.Arg(0)
+		if strings.EqualFold(arg, "status") {
+			greetingStatus(ctx)
+			return
+		}
+		if arg == "" {
+			ctx.Usage("Fitur yang mau diubah belum disebut.")
+			return
+		}
+		opt, ok := parseGreetingOption(arg)
+		if !ok {
+			ctx.Usage("Fitur *" + arg + "* tidak dikenal.")
+			return
+		}
+
+		jid := ctx.ChatJID().String()
+		value := on
+		database.SetGreetingEnabled(jid, opt.welcomePtr(value), opt.leavePtr(value))
+		if opt.antiRevoke {
+			database.SetAntiRevoke(jid, value)
+		}
+		if on {
+			ctx.Reply("✅ *" + opt.label() + "* dinyalakan.")
+		} else {
+			ctx.Reply("🛑 *" + opt.label() + "* dimatikan.")
+		}
+	}
+}
+
 var enableCmd = &core.Command{
 	Name:        "enable",
 	Aliases:     []string{"on", "aktifkan"},
@@ -108,29 +133,7 @@ var enableCmd = &core.Command{
 		"`leave` mengirim kartu perpisahan saat member keluar, " +
 		"`antirevoke` mengirim ulang pesan yang dihapus member. " +
 		"Teks greeting bisa diubah dengan `set welcome|leave <teks>`.",
-	Run: func(ctx *hc.Ctx) {
-		arg := ctx.Arg(0)
-		if strings.EqualFold(arg, "status") {
-			greetingStatus(ctx)
-			return
-		}
-		if arg == "" {
-			ctx.Usage("Fitur yang mau dinyalakan belum disebut.")
-			return
-		}
-		opt, ok := parseGreetingOption(arg)
-		if !ok {
-			ctx.Usage("Fitur *" + arg + "* tidak dikenal.")
-			return
-		}
-
-		jid := ctx.ChatJID().String()
-		database.SetGreetingEnabled(jid, opt.welcomePtr(), opt.leavePtr())
-		if opt.antiRevoke {
-			database.SetAntiRevoke(jid, true)
-		}
-		ctx.Reply("✅ *" + opt.label() + "* dinyalakan.")
-	},
+	Run: greetingToggle(true),
 }
 
 var disableCmd = &core.Command{
@@ -142,29 +145,7 @@ var disableCmd = &core.Command{
 	Example:     "disable leave",
 	Permissions: []core.Permission{core.PermissionGroupOnly, core.PermissionGroupAdmin},
 	Guide:       "Kebalikan dari `enable`; statusnya bisa dicek dengan `status greeting`.",
-	Run: func(ctx *hc.Ctx) {
-		arg := ctx.Arg(0)
-		if strings.EqualFold(arg, "status") {
-			greetingStatus(ctx)
-			return
-		}
-		if arg == "" {
-			ctx.Usage("Fitur yang mau dimatikan belum disebut.")
-			return
-		}
-		opt, ok := parseGreetingOption(arg)
-		if !ok {
-			ctx.Usage("Fitur *" + arg + "* tidak dikenal.")
-			return
-		}
-
-		jid := ctx.ChatJID().String()
-		database.SetGreetingEnabled(jid, opt.welcomePtr(false), opt.leavePtr(false))
-		if opt.antiRevoke {
-			database.SetAntiRevoke(jid, false)
-		}
-		ctx.Reply("🛑 *" + opt.label() + "* dimatikan.")
-	},
+	Run:         greetingToggle(false),
 }
 
 var setCmd = &core.Command{
@@ -180,30 +161,28 @@ var setCmd = &core.Command{
 		"Tanpa teks, teks kembali ke bawaan.",
 	Run: func(ctx *hc.Ctx) {
 		arg := strings.ToLower(ctx.Arg(0))
-		text := strings.TrimSpace(strings.Join(ctx.Arguments()[min(1, len(ctx.Arguments())):], " "))
-		jid := ctx.ChatJID().String()
+		text := strings.TrimSpace(ctx.ArgsFrom(1))
 
 		switch arg {
 		case "welcome", "sambutan":
-			database.SetGreetingText(jid, "welcome_text", text)
-			if text == "" {
-				ctx.Reply("↩️ Teks welcome dikembalikan ke bawaan.")
-				return
-			}
-			ctx.Reply("✅ Teks welcome diperbarui.")
+			greetingText(ctx, "welcome_text", "welcome", text)
 		case "leave", "keluar":
-			database.SetGreetingText(jid, "leave_text", text)
-			if text == "" {
-				ctx.Reply("↩️ Teks leave dikembalikan ke bawaan.")
-				return
-			}
-			ctx.Reply("✅ Teks leave diperbarui.")
+			greetingText(ctx, "leave_text", "leave", text)
 		case "status":
 			greetingStatus(ctx)
 		default:
 			ctx.Usage("Pilih *welcome* atau *leave*.")
 		}
 	},
+}
+
+func greetingText(ctx *hc.Ctx, field, label, text string) {
+	database.SetGreetingText(ctx.ChatJID().String(), field, text)
+	if text == "" {
+		ctx.Reply("↩️ Teks " + label + " dikembalikan ke bawaan.")
+		return
+	}
+	ctx.Reply("✅ Teks " + label + " diperbarui.")
 }
 
 var statusCmd = &core.Command{

@@ -70,21 +70,21 @@ func SetAFK(jid, lid, pushName string, enabled bool, reason string) {
 	}
 
 	changed := false
-	if rec.GetBool("afk") != enabled {
-		rec.Set("afk", enabled)
+	set := func(field string, value any, same bool) {
+		if same {
+			return
+		}
+		rec.Set(field, value)
 		changed = true
 	}
-	if enabled && rec.GetString("afk_reason") != reason {
-		rec.Set("afk_reason", reason)
-		changed = true
+	set("afk", enabled, rec.GetBool("afk") == enabled)
+	if enabled {
+		set("afk_reason", reason, rec.GetString("afk_reason") == reason)
+	} else {
+		set("afk_reason", "", rec.GetString("afk_reason") == "")
 	}
-	if !enabled && rec.GetString("afk_reason") != "" {
-		rec.Set("afk_reason", "")
-		changed = true
-	}
-	if pushName != "" && rec.GetString("push_name") != pushName {
-		rec.Set("push_name", pushName)
-		changed = true
+	if pushName != "" {
+		set("push_name", pushName, rec.GetString("push_name") == pushName)
 	}
 	if changed {
 		saveRecord(rec)

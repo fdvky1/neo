@@ -30,18 +30,25 @@ func NewCtx(client *whatsmeow.Client, evt *events.Message, prefix, cmd string, a
 	}
 }
 
-func (c *Ctx) Client() *whatsmeow.Client   { return c.client }
-func (c *Ctx) Event() *events.Message      { return c.event }
-func (c *Ctx) Message() *waE2E.Message     { return c.message }
-func (c *Ctx) SenderJID() waTypes.JID      { return c.event.Info.Sender.ToNonAD() }
-func (c *Ctx) ChatJID() waTypes.JID        { return c.event.Info.Chat }
-func (c *Ctx) IsGroup() bool               { return c.event.Info.IsGroup }
-func (c *Ctx) IsFromMe() bool              { return c.event.Info.IsFromMe }
-func (c *Ctx) Number() string              { return c.event.Info.Sender.ToNonAD().String() }
-func (c *Ctx) Prefix() string              { return c.prefix }
-func (c *Ctx) Cmd() string                 { return c.cmd }
-func (c *Ctx) Arguments() []string         { return c.arguments }
-func (c *Ctx) FullArgs() string            { return strings.Join(c.arguments, " ") }
+func (c *Ctx) Client() *whatsmeow.Client { return c.client }
+func (c *Ctx) Event() *events.Message    { return c.event }
+func (c *Ctx) Message() *waE2E.Message   { return c.message }
+func (c *Ctx) SenderJID() waTypes.JID    { return c.event.Info.Sender.ToNonAD() }
+func (c *Ctx) ChatJID() waTypes.JID      { return c.event.Info.Chat }
+func (c *Ctx) IsGroup() bool             { return c.event.Info.IsGroup }
+func (c *Ctx) IsFromMe() bool            { return c.event.Info.IsFromMe }
+func (c *Ctx) Prefix() string            { return c.prefix }
+func (c *Ctx) Cmd() string               { return c.cmd }
+func (c *Ctx) Arguments() []string       { return c.arguments }
+func (c *Ctx) FullArgs() string          { return strings.Join(c.arguments, " ") }
+
+// ArgsFrom returns the arguments from index i onward joined by spaces.
+func (c *Ctx) ArgsFrom(i int) string {
+	if i >= len(c.arguments) {
+		return ""
+	}
+	return strings.Join(c.arguments[i:], " ")
+}
 func (c *Ctx) SetCommandInfo(guide string) { c.info = guide }
 func (c *Ctx) Arg(index int) string {
 	if index < len(c.arguments) {
