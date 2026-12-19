@@ -2,10 +2,10 @@ name: Docker
 
 on:
   push:
-    branches: [main]
+    branches: [perf/experimental-whatsmeow]
     tags: ["v*"]
   pull_request:
-    branches: [main]
+    branches: [perf/experimental-whatsmeow]
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
@@ -37,7 +37,7 @@ jobs:
             type=ref,event=pr
             type=semver,pattern={{version}}
             type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=experimental,enable=${{ github.ref == 'refs/heads/perf/experimental-whatsmeow' }}
 
       - uses: docker/build-push-action@v6
         with:

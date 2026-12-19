@@ -8,6 +8,13 @@ WORKDIR /app
 
 # Download dependencies first
 COPY go.mod go.sum ./
+
+RUN go mod edit -replace=go.mau.fi/whatsmeow=git.fdvky.me/Fd/whatsmeow@v0.0.0-20261219033752-44dd5b36af2f
+RUN git config --global --add url."https://git.fdvky.me/".insteadOf "http://git.fdvky.me/"
+RUN go env -w GOPRIVATE='git.fdvky.me/*'
+RUN go env -w GONOPROXY='git.fdvky.me/*'
+RUN go env -w GONOSUMDB='git.fdvky.me/*'
+
 RUN go mod download
 
 # Copy source code and build
