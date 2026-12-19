@@ -2,7 +2,7 @@
 FROM golang:1.27-alpine AS build
 
 # Install build dependencies (CGO for go-sqlite3 + govips)
-RUN apk add --no-cache gcc musl-dev vips-dev
+RUN apk add --no-cache gcc musl-dev vips-dev git
 
 WORKDIR /app
 
