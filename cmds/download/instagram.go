@@ -9,7 +9,7 @@ import (
 	"neo/helper"
 )
 
-var igURLRegex = regexp.MustCompile(`(?i)(?:instagram\.com|instagr\.am)\/(?:p|reel|tv)\/([a-zA-Z0-9_\-]+)`)
+var igURLRegex = regexp.MustCompile(`(?i)(?:instagram\.com|instagr\.am)\/(?:p|reel|tv|share)\/([a-zA-Z0-9_\-]+)`)
 
 type instagramVideo struct {
 	Src       string `json:"src"`
