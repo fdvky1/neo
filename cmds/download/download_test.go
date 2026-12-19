@@ -35,6 +35,8 @@ func TestDetectDownloadSource(t *testing.T) {
 		"https://fb.watch/abc":                        "facebook",
 		"https://www.tiktok.com/@user/video/123":      "tiktok",
 		"https://www.instagram.com/p/abc123/":         "instagram",
+		"https://www.instagram.com/reel/DhDV6-LodPe/?gwpx=MWNmOWd4ODVtYnJucA==": "instagram",
+		"https://www.instagram.com/share/Icjs7Dh1u":   "instagram",
 		"https://example.com/video.mp4":               "",
 	}
 	for url, want := range tests {
