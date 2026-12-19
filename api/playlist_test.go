@@ -49,15 +49,25 @@ func TestDownloadableVideosSkipsEmptyURL(t *testing.T) {
 	}
 }
 
-func TestClearPlaylistSessionIfOnlyMatchingMessage(t *testing.T) {
+func TestExpirePlaylistSession(t *testing.T) {
 	SetPlaylistSession("chat", "user", "u", 1, &YtPlaylistResult{}, false, "m1")
-	if ClearPlaylistSessionIf("chat", "user", "other") {
-		t.Error("ClearPlaylistSessionIf removed a newer page")
+	if ExpirePlaylistSession("chat", "user", "m1") {
+		t.Error("ExpirePlaylistSession cleared a live session")
 	}
-	if !ClearPlaylistSessionIf("chat", "user", "m1") {
-		t.Error("ClearPlaylistSessionIf did not remove the matching page")
+	if ExpirePlaylistSession("chat", "user", "other") {
+		t.Error("ExpirePlaylistSession cleared a different message")
+	}
+
+	playlistSessions.mu.Lock()
+	s := playlistSessions.entries[sessionKey("chat", "user")]
+	s.expiresAt = time.Now().Add(-time.Second)
+	playlistSessions.entries[sessionKey("chat", "user")] = s
+	playlistSessions.mu.Unlock()
+
+	if !ExpirePlaylistSession("chat", "user", "m1") {
+		t.Error("ExpirePlaylistSession did not clear the expired matching page")
 	}
 	if _, ok := GetPlaylistSession("chat", "user"); ok {
-		t.Error("session survived ClearPlaylistSessionIf")
+		t.Error("session survived ExpirePlaylistSession")
 	}
 }

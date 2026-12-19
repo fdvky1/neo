@@ -14,8 +14,8 @@ func TestYtDownloadResultFind(t *testing.T) {
 	if _, ok := res.Find("18"); !ok {
 		t.Error("Find(18) = false, want video format")
 	}
-	if _, ok := res.Find("140"); !ok {
-		t.Error("Find(140) = false, want audio format")
+	if _, ok := res.Find("140"); ok {
+		t.Error("Find(140) = true, want audio formats excluded from code selection")
 	}
 	// Format 22 exists but has no URL, so it is not downloadable.
 	if res.HasFormatID("22") {
@@ -92,39 +92,63 @@ func TestBestFormats(t *testing.T) {
 	}
 	res := &YtDownloadResult{AudioFormats: formats, VideoFormats: formats}
 
-	if got, ok := res.BestAudio(); !ok || got.FormatID != "139" {
-		t.Fatalf("BestAudio = %+v, %v; want 139", got, ok)
-	}
 	if got, ok := res.BestVideo(); !ok || got.FormatID != "139" {
 		t.Fatalf("BestVideo = %+v, %v; want 139", got, ok)
 	}
-	if _, ok := (&YtDownloadResult{}).BestAudio(); ok {
-		t.Fatal("BestAudio on empty result returned a format")
+}
+
+func TestBestPlayableAudioPicksLargestPlayable(t *testing.T) {
+	res := &YtDownloadResult{AudioFormats: []YtFormat{
+		{FormatID: "251", Ext: "webm", URL: "u251", Filesize: 900},
+		{FormatID: "123", Ext: "mp3", URL: "u123", Filesize: 100},
+		{FormatID: "140", Ext: "m4a", URL: "u140", Filesize: 200},
+	}}
+	got, ok := res.BestPlayableAudio()
+	if !ok || got.FormatID != "140" {
+		t.Fatalf("BestPlayableAudio = %+v, %v; want 140 (largest playable)", got, ok)
+	}
+
+	mp3Only := &YtDownloadResult{AudioFormats: []YtFormat{
+		{FormatID: "251", Ext: "webm", URL: "u251", Filesize: 900},
+		{FormatID: "123", Ext: "mp3", URL: "u123", Filesize: 100},
+	}}
+	got, ok = mp3Only.BestPlayableAudio()
+	if !ok || got.FormatID != "123" {
+		t.Fatalf("BestPlayableAudio = %+v, %v; want 123 (mp3)", got, ok)
+	}
+
+	webmOnly := &YtDownloadResult{AudioFormats: []YtFormat{
+		{FormatID: "251", Ext: "webm", URL: "u251", Filesize: 900},
+	}}
+	if _, ok := webmOnly.BestPlayableAudio(); ok {
+		t.Fatal("BestPlayableAudio accepted a webm format")
 	}
 }
 
-func TestBestAudioM4APrefersLargestM4A(t *testing.T) {
-	res := &YtDownloadResult{AudioFormats: []YtFormat{
-		{FormatID: "140", Ext: "m4a", URL: "u140", Filesize: 500},
-		{FormatID: "139", Ext: "m4a", URL: "u139", Filesize: 300},
-		{FormatID: "251", Ext: "webm", URL: "u251", Filesize: 900},
-		{FormatID: "141", Ext: ".m4a", URL: "u141", Filesize: 200},
+func TestTakeFormatsAudio(t *testing.T) {
+	session := &FormatSession{Result: &YtDownloadResult{
+		Title:        "t",
+		AudioFormats: []YtFormat{{FormatID: "140", Ext: "m4a", URL: "u"}},
 	}}
-	got, ok := res.BestAudioM4A()
-	if !ok || got.FormatID != "140" {
-		t.Fatalf("BestAudioM4A = %+v, %v; want 140 (largest m4a)", got, ok)
+	SetFormats("chat", "user", session)
+
+	if got, ok := TakeFormatsAudio("chat", "user"); !ok || got != session {
+		t.Fatalf("TakeFormatsAudio = %v, %v", got, ok)
+	}
+	if _, ok := TakeFormatsAudio("chat", "user"); ok {
+		t.Error("TakeFormatsAudio returned a session twice")
 	}
 
-	// No m4a available: fall back to the best audio format of any type.
-	fallback := &YtDownloadResult{AudioFormats: []YtFormat{
-		{FormatID: "251", Ext: "webm", URL: "u251", Filesize: 900},
+	// A picker with no playable audio stays open for a format code reply.
+	webm := &FormatSession{Result: &YtDownloadResult{
+		Title:        "t",
+		AudioFormats: []YtFormat{{FormatID: "251", Ext: "webm", URL: "u"}},
 	}}
-	got, ok = fallback.BestAudioM4A()
-	if !ok || got.FormatID != "251" {
-		t.Fatalf("BestAudioM4A fallback = %+v, %v; want 251", got, ok)
+	SetFormats("chat2", "user", webm)
+	if _, ok := TakeFormatsAudio("chat2", "user"); ok {
+		t.Fatal("TakeFormatsAudio consumed a session without playable audio")
 	}
-
-	if _, ok := (&YtDownloadResult{}).BestAudioM4A(); ok {
-		t.Fatal("BestAudioM4A on empty result returned a format")
+	if _, ok := GetFormats("chat2", "user"); !ok {
+		t.Error("TakeFormatsAudio closed a session it could not serve")
 	}
 }

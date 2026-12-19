@@ -26,15 +26,10 @@ type YtDownloadResult struct {
 	VideoID      string     `json:"videoId"`
 }
 
-// Find returns the downloadable format with the given ID. Video formats win
-// over audio formats when both share an ID.
+// Find returns the downloadable video format with the given ID. Audio is
+// picked by reply ("audio"/"mp3"), never by a format code.
 func (r *YtDownloadResult) Find(formatID string) (YtFormat, bool) {
 	for _, f := range r.VideoFormats {
-		if f.FormatID == formatID && f.URL != "" {
-			return f, true
-		}
-	}
-	for _, f := range r.AudioFormats {
 		if f.FormatID == formatID && f.URL != "" {
 			return f, true
 		}
@@ -51,37 +46,28 @@ func (r *YtDownloadResult) HasFormatID(formatID string) bool {
 // BestVideo returns the largest video format that has a URL, which is
 // usually the highest quality.
 func (r *YtDownloadResult) BestVideo() (YtFormat, bool) {
-	return bestFormat(r.VideoFormats)
+	return bestFormat(r.VideoFormats, nil)
 }
 
-// BestAudio returns the largest audio format that has a URL.
-func (r *YtDownloadResult) BestAudio() (YtFormat, bool) {
-	return bestFormat(r.AudioFormats)
-}
-
-// BestAudioM4A returns the largest audio format with the given extension
-// (e.g. "m4a"), falling back to BestAudio when none match. YouTube offers
-// several m4a streams (e.g. 140/139), so picking the largest keeps quality.
-func (r *YtDownloadResult) BestAudioM4A() (YtFormat, bool) {
-	var m4a []YtFormat
-	for _, f := range r.AudioFormats {
-		if f.URL != "" && strings.EqualFold(strings.TrimPrefix(f.Ext, "."), "m4a") {
-			m4a = append(m4a, f)
+// BestPlayableAudio returns the largest audio format WhatsApp plays as-is
+// (m4a or mp3). WebM/Opus is excluded because it needs a conversion pass.
+func (r *YtDownloadResult) BestPlayableAudio() (YtFormat, bool) {
+	return bestFormat(r.AudioFormats, func(f YtFormat) bool {
+		switch strings.ToLower(strings.TrimPrefix(f.Ext, ".")) {
+		case "m4a", "mp3":
+			return true
 		}
-	}
-	if best, ok := bestFormat(m4a); ok {
-		return best, true
-	}
-	return r.BestAudio()
+		return false
+	})
 }
 
-// bestFormat picks the largest format with a URL. Ties and missing sizes
-// fall back to the last usable entry.
-func bestFormat(formats []YtFormat) (YtFormat, bool) {
+// bestFormat picks the largest format with a URL that passes keep (when set).
+// Ties and missing sizes fall back to the last usable entry.
+func bestFormat(formats []YtFormat, keep func(YtFormat) bool) (YtFormat, bool) {
 	var best YtFormat
 	found := false
 	for _, f := range formats {
-		if f.URL == "" {
+		if f.URL == "" || (keep != nil && !keep(f)) {
 			continue
 		}
 		if !found || f.Filesize >= best.Filesize {
@@ -111,8 +97,9 @@ func sessionKey(chatID, senderID string) string { return chatID + "|" + senderID
 // sessionStore is a tiny TTL map keyed by chat+sender, shared by the format
 // and playlist pickers so session expiry lives in one place.
 type sessionStore[T any] struct {
-	mu      sync.Mutex
-	entries map[string]sessionEntry[T]
+	mu        sync.Mutex
+	entries   map[string]sessionEntry[T]
+	lastSweep time.Time
 }
 
 type sessionEntry[T any] struct {
@@ -129,33 +116,65 @@ func (s *sessionStore[T]) set(key string, value T) {
 	defer s.mu.Unlock()
 
 	now := time.Now()
-	for k, e := range s.entries {
-		if now.After(e.expiresAt) {
-			delete(s.entries, k)
+	if now.Sub(s.lastSweep) >= time.Minute {
+		s.lastSweep = now
+		for k, e := range s.entries {
+			if now.After(e.expiresAt) {
+				delete(s.entries, k)
+			}
 		}
 	}
 	s.entries[key] = sessionEntry[T]{value: value, expiresAt: now.Add(SessionTTL)}
+}
+
+// lookupLocked returns a live entry, dropping it if expired. Callers hold s.mu.
+func (s *sessionStore[T]) lookupLocked(key string) (sessionEntry[T], bool) {
+	e, ok := s.entries[key]
+	if !ok {
+		return sessionEntry[T]{}, false
+	}
+	if time.Now().After(e.expiresAt) {
+		delete(s.entries, key)
+		return sessionEntry[T]{}, false
+	}
+	return e, true
 }
 
 func (s *sessionStore[T]) get(key string) (T, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	e, ok := s.entries[key]
+	e, ok := s.lookupLocked(key)
 	if !ok {
-		return *new(T), false
-	}
-	if time.Now().After(e.expiresAt) {
-		delete(s.entries, key)
 		return *new(T), false
 	}
 	return e.value, true
 }
 
-func (s *sessionStore[T]) clear(key string) {
+// deleteWhere removes an entry when match accepts it, reporting whether it
+// was there. Used for timers that must not clobber a newer session.
+func (s *sessionStore[T]) deleteWhere(key string, match func(T) bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	e, ok := s.entries[key]
+	if !ok || !match(e.value) {
+		return false
+	}
 	delete(s.entries, key)
+	return true
+}
+
+// expireWhere removes an entry only if its TTL passed and match accepts it,
+// so a stale timeout cannot clear a session that was just renewed.
+func (s *sessionStore[T]) expireWhere(key string, match func(T) bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.entries[key]
+	if !ok || time.Now().Before(e.expiresAt) || !match(e.value) {
+		return false
+	}
+	delete(s.entries, key)
+	return true
 }
 
 // takeWhere removes and returns an entry when match accepts it, so only the
@@ -164,15 +183,8 @@ func (s *sessionStore[T]) takeWhere(key string, match func(T) bool) (T, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	e, ok := s.entries[key]
-	if !ok {
-		return *new(T), false
-	}
-	if time.Now().After(e.expiresAt) {
-		delete(s.entries, key)
-		return *new(T), false
-	}
-	if !match(e.value) {
+	e, ok := s.lookupLocked(key)
+	if !ok || !match(e.value) {
 		return *new(T), false
 	}
 	delete(s.entries, key)
@@ -210,15 +222,18 @@ func TakeFormats(chatID, senderID, formatID string) (*FormatSession, bool) {
 	})
 }
 
+// TakeFormatsAudio consumes the picker session when it has a playable audio
+// format, for the bare "audio"/"mp3" reply.
+func TakeFormatsAudio(chatID, senderID string) (*FormatSession, bool) {
+	return formatSessions.takeWhere(sessionKey(chatID, senderID), func(s *FormatSession) bool {
+		_, ok := s.Result.BestPlayableAudio()
+		return ok
+	})
+}
+
 // ClearFormats removes the picker session if it is still the one given.
 func ClearFormats(chatID, senderID string, session *FormatSession) bool {
-	formatSessions.mu.Lock()
-	defer formatSessions.mu.Unlock()
-	key := sessionKey(chatID, senderID)
-	current, ok := formatSessions.entries[key]
-	if !ok || current.value != session {
-		return false
-	}
-	delete(formatSessions.entries, key)
-	return true
+	return formatSessions.deleteWhere(sessionKey(chatID, senderID), func(s *FormatSession) bool {
+		return s == session
+	})
 }

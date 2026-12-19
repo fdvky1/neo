@@ -13,14 +13,17 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (c *Ctx) sendText(text string, contextInfo *waE2E.ContextInfo) {
-	msg := &waE2E.Message{
+func textMessage(text string, contextInfo *waE2E.ContextInfo) *waE2E.Message {
+	return &waE2E.Message{
 		ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 			Text:        proto.String(text),
 			ContextInfo: contextInfo,
 		},
 	}
-	c.client.SendMessage(stdctx.Background(), c.event.Info.Chat, msg)
+}
+
+func (c *Ctx) sendText(text string, contextInfo *waE2E.ContextInfo) {
+	c.client.SendMessage(stdctx.Background(), c.event.Info.Chat, textMessage(text, contextInfo))
 }
 
 func (c *Ctx) Reply(text string) { c.sendText(text, WithReply(c.event)) }
@@ -37,24 +40,29 @@ func (c *Ctx) SendMessageID(msg *waE2E.Message) (string, error) {
 	return resp.ID, err
 }
 
-// SendTextID sends a text message and returns its WhatsApp message ID.
-func (c *Ctx) SendTextID(text string) (string, error) {
-	return c.SendMessageID(&waE2E.Message{
-		ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)},
-	})
-}
-
 // EditMessage replaces the content of one of the bot's own messages.
 func (c *Ctx) EditMessage(id string, content *waE2E.Message) error {
 	_, err := c.client.SendMessage(stdctx.Background(), c.event.Info.Chat, c.client.BuildEdit(c.event.Info.Chat, id, content))
 	return err
 }
 
-// EditText replaces the text of one of the bot's own text messages.
-func (c *Ctx) EditText(id, text string) error {
-	return c.EditMessage(id, &waE2E.Message{
-		ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String(text)},
-	})
+// EditOrResend edits one of the bot's own messages. WhatsApp rejects edits
+// after its edit window closes (or when the message is gone); in that case the
+// old message is deleted and content is sent fresh, returning the new ID. An
+// empty id sends content directly.
+func (c *Ctx) EditOrResend(id string, content *waE2E.Message) (string, error) {
+	if id != "" {
+		if err := c.EditMessage(id, content); err == nil {
+			return id, nil
+		}
+		c.RevokeMessage(id)
+	}
+	return c.SendMessageID(content)
+}
+
+// EditTextOrResend is EditOrResend for plain text.
+func (c *Ctx) EditTextOrResend(id, text string) (string, error) {
+	return c.EditOrResend(id, textMessage(text, nil))
 }
 
 // RevokeMessage deletes one of the bot's own messages for everyone.

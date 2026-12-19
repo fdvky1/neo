@@ -95,18 +95,26 @@ func TrackGroup(jid, lid, name string) {
 }
 
 // updateIdentity fills the address columns that are still empty and replaces a
-// changed name; existing values are never overwritten with blanks.
+// changed name; existing values are never overwritten with blanks. It only
+// writes when something changed, so tracking every command does not hammer
+// the database.
 func updateIdentity(rec *core.Record, jid, lid, nameField, name string) {
+	changed := false
 	if rec.GetString("jid") == "" && jid != "" {
 		rec.Set("jid", jid)
+		changed = true
 	}
 	if rec.GetString("lid") == "" && lid != "" {
 		rec.Set("lid", lid)
+		changed = true
 	}
 	if name != "" && name != rec.GetString(nameField) {
 		rec.Set(nameField, name)
+		changed = true
 	}
-	saveRecord(rec)
+	if changed {
+		saveRecord(rec)
+	}
 }
 
 func createRecord(collection string, fields map[string]any) {

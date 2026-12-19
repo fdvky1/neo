@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	hc "neo/context"
 	"neo/core"
@@ -178,13 +179,22 @@ var Quote = &core.Command{
 	},
 }
 
+// quoteHTTP bounds the renderer call: an unreachable quote server must not
+// hold a command goroutine open forever.
+var quoteHTTP = &http.Client{Timeout: 60 * time.Second}
+
 func callQuoteAPI(quoteURL string, payload quoteAPIRequest) ([]byte, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("gagal menyiapkan permintaan: %w", err)
 	}
+	postReq, err := http.NewRequest(http.MethodPost, quoteURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("gagal menyiapkan permintaan: %w", err)
+	}
+	postReq.Header.Set("Content-Type", "application/json")
 
-	resp, err := http.Post(quoteURL, "application/json", bytes.NewReader(body))
+	resp, err := quoteHTTP.Do(postReq)
 	if err != nil {
 		return nil, fmt.Errorf("gagal menghubungi layanan quote: %w", err)
 	}

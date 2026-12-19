@@ -68,9 +68,14 @@ func runPlaylist(ctx *hc.Ctx) {
 	showPlaylistPage(ctx, url, 1)
 }
 
-// showPlaylistPage fetches one page and renders the picker.
+// showPlaylistPage fetches one page and renders the picker. Paging edits the
+// existing picker message in place so pages do not pile up in the chat.
 func showPlaylistPage(ctx *hc.Ctx, url string, page int) {
-	ctx.Send("🔎 Mengambil playlist halaman " + fmt.Sprint(page) + "...")
+	chat, sender := ctx.ChatJID().String(), ctx.SenderJID().String()
+	old, _ := api.GetPlaylistSession(chat, sender)
+	if old.MessageID == "" {
+		ctx.Send("🔎 Mengambil playlist halaman " + fmt.Sprint(page) + "...")
+	}
 
 	res, err := api.Default().PlaylistPage(url, page)
 	if err != nil {
@@ -82,14 +87,13 @@ func showPlaylistPage(ctx *hc.Ctx, url string, page int) {
 		return
 	}
 
-	chat, sender := ctx.ChatJID().String(), ctx.SenderJID().String()
-	id, _ := ctx.SendTextID(playlistCaption(res))
-	if old, ok := api.GetPlaylistSession(chat, sender); ok && old.MessageID != "" {
-		ctx.RevokeMessage(old.MessageID)
-	}
+	// Paging edits the existing picker in place; a new playlist gets a fresh
+	// message. Either way the returned ID is what the session tracks.
+	caption := playlistCaption(res)
+	id, _ := ctx.EditTextOrResend(old.MessageID, caption)
 	api.SetPlaylistSession(chat, sender, url, res.Page, res, ctx.DocumentOnly(), id)
 	time.AfterFunc(api.SessionTTL, func() {
-		if api.ClearPlaylistSessionIf(chat, sender, id) && id != "" {
+		if api.ExpirePlaylistSession(chat, sender, id) {
 			ctx.RevokeMessage(id)
 		}
 	})
@@ -138,6 +142,11 @@ func playlistMiddleware(ctx *hc.Ctx) bool {
 	if !ok {
 		return false
 	}
+	// next/prev/mp3/mp4 are bare replies with no flags; keep the --doc choice
+	// made on the command that opened the picker.
+	if session.DocumentOnly {
+		ctx.SetDocumentOnly(true)
+	}
 
 	action := strings.ToLower(strings.TrimSpace(hc.ParseMessageText(ctx.Event())))
 	switch action {
@@ -164,21 +173,23 @@ func playlistMiddleware(ctx *hc.Ctx) bool {
 		if action == "mp4" || action == "video" {
 			kind = kindMP4
 		}
-		if session.DocumentOnly {
-			ctx.SetDocumentOnly(true)
-		}
 		if session.MessageID != "" {
 			label := "video"
 			if kind == kindMP3 {
 				label = "audio"
 			}
-			ctx.EditText(session.MessageID, fmt.Sprintf("📥 Sedang mengunduh %d %s dari halaman %d...",
+			ctx.EditTextOrResend(session.MessageID, fmt.Sprintf("📥 Sedang mengunduh %d %s dari halaman %d...",
 				len(session.Result.DownloadableVideos()), label, session.Result.Page))
 		}
 		downloadPlaylistPage(ctx, session.Result, kind)
 		return true
 	case "cancel", "batal", "no", "tidak":
 		api.ClearPlaylistSession(chat, sender)
+		// Clearing the session disarms its expiry timer, so delete the picker
+		// here or it would stay in the chat forever.
+		if session.MessageID != "" {
+			ctx.RevokeMessage(session.MessageID)
+		}
 		ctx.Reply("❌ Pemilihan playlist dibatalkan.")
 		return true
 	default:
@@ -232,9 +243,9 @@ func downloadPlaylistItem(ctx *hc.Ctx, video api.YtPlaylistVideo, kind playlistK
 	time.Sleep(2 * time.Second) //Delay for avoid 403
 
 	if kind == kindMP3 {
-		// Prefer the best m4a stream (YouTube offers several); WhatsApp plays
-		// m4a directly, so no mp3 conversion is needed.
-		chosen, ok := query.BestAudioM4A()
+		// BestPlayableAudio prefers the largest m4a and falls back to mp3;
+		// both play in WhatsApp as-is, so no conversion is needed.
+		chosen, ok := query.BestPlayableAudio()
 		if !ok {
 			return fmt.Errorf("tidak ada format audio")
 		}

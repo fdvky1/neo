@@ -20,7 +20,7 @@ import (
 // Observe is called for every incoming message event. It remembers message
 // content for later lookups and handles revoke protocol messages.
 func Observe(client *whatsmeow.Client, evt *events.Message) {
-	if client == nil || evt == nil {
+	if client == nil || evt == nil || client.Store == nil || client.Store.EventBuffer == nil {
 		return
 	}
 
@@ -34,7 +34,15 @@ func Observe(client *whatsmeow.Client, evt *events.Message) {
 		return
 	}
 
-	msgcache.Put(evt.Info.Chat.String(), evt.Info.ID, msgcache.Entry{
+	// The bot's own messages are not remembered: a revoke of them is ignored
+	// anyway, and storing them would only bloat the session database. Direct
+	// chats are skipped too, because /enable antirevoke is group-only and the
+	// setting is keyed by group JID.
+	if evt.Info.IsFromMe || !evt.Info.IsGroup {
+		return
+	}
+
+	msgcache.Put(client.Store.EventBuffer, evt.Info.Chat, evt.Info.ID, msgcache.Entry{
 		Message:   hc.Unwrap(evt),
 		Sender:    evt.Info.Sender.ToNonAD(),
 		PushName:  evt.Info.PushName,
@@ -77,13 +85,13 @@ func handleRevoke(client *whatsmeow.Client, evt *events.Message) {
 		return
 	}
 
-	entry, ok := msgcache.Get(chat, revokedID)
+	entry, ok := msgcache.Get(client.Store.EventBuffer, evt.Info.Chat, revokedID)
 	if !ok {
 		// The deleted message was sent before the bot started or has aged out
 		// of the cache; nothing to resend.
 		return
 	}
-	msgcache.Delete(chat, revokedID)
+	msgcache.Delete(client.Store.EventBuffer, evt.Info.Chat, revokedID)
 
 	// Resending media downloads and re-uploads it, which can take a while.
 	go resend(client, evt, entry)

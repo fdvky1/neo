@@ -17,19 +17,17 @@ import (
 // sent as a document instead of failing to render.
 func SendMedia(ctx *hc.Ctx, data []byte, mime, caption string) {
 	if ctx.AudioOnly() {
-		if mp3, err := ConvertToMP3(data); err == nil {
-			if ctx.DocumentOnly() {
-				sendAsDocument(ctx, mp3, "audio/mpeg", caption)
-			} else {
-				ctx.SendAudio(mp3)
-			}
-			return
-		} else if !strings.HasPrefix(mime, "image/") {
+		mp3, err := ConvertToMP3(data)
+		switch {
+		case err == nil:
+			data, mime = mp3, "audio/mpeg"
+		case !strings.HasPrefix(mime, "image/"):
 			ctx.Send("⚠️ Media tidak bisa dikonversi ke mp3 (" + err.Error() + "), dikirim sebagai dokumen.")
 			sendAsDocument(ctx, data, mime, caption)
 			return
+		default:
+			ctx.Send("⚠️ Media tidak bisa dikonversi ke mp3, dikirim dalam bentuk aslinya.")
 		}
-		ctx.Send("⚠️ Media tidak bisa dikonversi ke mp3, dikirim dalam bentuk aslinya.")
 	}
 	if ctx.DocumentOnly() || !isPlayable(mime) {
 		sendAsDocument(ctx, data, mime, caption)
@@ -106,7 +104,8 @@ func SanitizeFilename(name string) string {
 	return name
 }
 
-// FormatList renders the YouTube format picker text.
+// FormatList renders the YouTube format picker text. Audio has no format
+// codes: replying "audio"/"mp3" picks the best playable stream.
 func FormatList(res *api.YtDownloadResult) string {
 	var b strings.Builder
 	b.WriteString("🎬 *" + res.Title + "*\n")
@@ -116,13 +115,8 @@ func FormatList(res *api.YtDownloadResult) string {
 			fmt.Fprintf(&b, "• %s — %s %s (%s)\n", f.FormatID, f.Resolution, f.Ext, FormatSize(f.Filesize))
 		}
 	}
-	b.WriteString("\n*Audio*\n")
-	for _, f := range res.AudioFormats {
-		if f.URL != "" {
-			fmt.Fprintf(&b, "• %s — %s (%s)\n", f.FormatID, f.Ext, FormatSize(f.Filesize))
-		}
-	}
-	b.WriteString("\nBalas pesan ini dengan kode format, contoh: *18*")
+	b.WriteString("\nBalas *audio* atau *mp3* untuk audio terbaik, " +
+		"atau balas kode format video di atas, contoh: *18*")
 	return b.String()
 }
 
@@ -159,15 +153,17 @@ func SendFormatPicker(ctx *hc.Ctx, res *api.YtDownloadResult) {
 		}}
 	}
 
-	id, _ := ctx.SendMessageID(sent)
-	if old, ok := api.GetFormats(chat, sender); ok && old.MessageID != "" {
-		ctx.RevokeMessage(old.MessageID)
+	// A new picker replaces any previous one in place instead of stacking.
+	var oldID string
+	if old, ok := api.GetFormats(chat, sender); ok {
+		oldID = old.MessageID
 	}
+	id, _ := ctx.EditOrResend(oldID, sent)
 	session := &api.FormatSession{Result: res, MessageID: id, Message: sent, DocumentOnly: ctx.DocumentOnly()}
 	api.SetFormats(chat, sender, session)
 
 	time.AfterFunc(api.SessionTTL, func() {
-		if api.ClearFormats(chat, sender, session) && id != "" {
+		if api.ClearFormats(chat, sender, session) {
 			ctx.RevokeMessage(id)
 		}
 	})
@@ -176,28 +172,40 @@ func SendFormatPicker(ctx *hc.Ctx, res *api.YtDownloadResult) {
 // SendSelectedFormat downloads and sends the format the user picked, editing
 // the picker message to show progress instead of sending a new reply.
 func SendSelectedFormat(ctx *hc.Ctx, session *api.FormatSession, formatID string) {
-	res := session.Result
-	f, ok := res.Find(formatID)
+	f, ok := session.Result.Find(formatID)
 	if !ok {
 		ctx.Reply("❌ Format *" + formatID + "* tidak tersedia. Balas daftar format dengan kode yang ada.")
 		return
 	}
+	sendSessionFormat(ctx, session, f, "📥 Mengunduh format "+formatID+"...")
+}
 
-	if session.MessageID != "" {
-		ctx.EditMessage(session.MessageID, replacePickerText(session.Message, "📥 Mengunduh format "+formatID+"..."))
+// SendBestAudio downloads and sends the best playable audio from the picker,
+// which is what replying "audio"/"mp3" does instead of naming a format code.
+func SendBestAudio(ctx *hc.Ctx, session *api.FormatSession) {
+	f, ok := session.Result.BestPlayableAudio()
+	if !ok {
+		ctx.Reply("❌ Tidak ada format audio yang bisa diputar. Balas kode format audio dari daftar.")
+		return
 	}
+	sendSessionFormat(ctx, session, f, "📥 Mengunduh audio...")
+}
+
+func sendSessionFormat(ctx *hc.Ctx, session *api.FormatSession, f api.YtFormat, progress string) {
+	if session.DocumentOnly {
+		ctx.SetDocumentOnly(true)
+	}
+	// Edit the picker in place, falling back to a fresh message when WhatsApp
+	// no longer allows the edit. Start the download after the edit so progress
+	// is visible while the media is fetched.
+	ctx.EditOrResend(session.MessageID, replacePickerText(session.Message, progress))
 
 	data, mime, err := api.Download(f.URL)
 	if err != nil {
 		ctx.Reply("❌ Gagal mengunduh: " + err.Error())
 		return
 	}
-
-	// Audio (m4a included) is playable on WhatsApp as-is, so no conversion.
-	if session.DocumentOnly {
-		ctx.SetDocumentOnly(true)
-	}
-	SendMedia(ctx, data, mime, res.Title)
+	SendMedia(ctx, data, mime, session.Result.Title)
 }
 
 // replacePickerText returns a copy of a picker message with its text/caption

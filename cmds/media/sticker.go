@@ -18,9 +18,6 @@ func init() {
 	core.Default.Use(audioStickerMiddleware)
 }
 
-// stickerTodo: the /sticker guide already promises this; the audio stitched
-// onto a graphic does not play in practice yet. Fix the muxing, then drop the note.
-
 var Sticker = &core.Command{
 	Name:        "sticker",
 	Aliases:     []string{"s", "stiker", "sa"},

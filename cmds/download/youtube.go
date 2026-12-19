@@ -26,26 +26,37 @@ func init() {
 }
 
 // handleYTReply catches a bare format code replied to any message while the
-// sender still has an active /yt/query or /fb format picker.
+// sender still has an active /yt/query format picker. Replying "audio" or
+// "mp3" skips the format code and takes the best playable audio directly.
 func handleYTReply(ctx *hc.Ctx) bool {
 	if ctx.Cmd() != "" || hc.GetQuotedStanzaID(ctx.Message()) == "" {
 		return false
 	}
 
-	formatID := strings.TrimSpace(hc.ParseMessageText(ctx.Event()))
-	if formatID == "" {
+	text := strings.TrimSpace(hc.ParseMessageText(ctx.Event()))
+	if text == "" {
 		return false
 	}
 
-	// Only the first valid reply wins: TakeFormats removes the session
-	// atomically, so a concurrent reply that lost the race is ignored.
+	// Only the first valid reply wins: Take* removes the session atomically,
+	// so a concurrent reply that lost the race is ignored.
 	chat, sender := ctx.ChatJID().String(), ctx.SenderJID().String()
-	session, ok := api.TakeFormats(chat, sender, formatID)
+	switch strings.ToLower(text) {
+	case "audio", "mp3":
+		session, ok := api.TakeFormatsAudio(chat, sender)
+		if !ok {
+			return false
+		}
+		helper.SendBestAudio(ctx, session)
+		return true
+	}
+
+	session, ok := api.TakeFormats(chat, sender, text)
 	if !ok {
 		return false
 	}
 
-	helper.SendSelectedFormat(ctx, session, formatID)
+	helper.SendSelectedFormat(ctx, session, text)
 	return true
 }
 
@@ -56,7 +67,9 @@ var YouTube = &core.Command{
 	Description: "Mengunduh video atau audio YouTube",
 	Usage:       "yt <link youtube>",
 	Example:     "yt https://youtu.be/dQw4w9WgXcQ",
-	Guide: "Link video biasa menampilkan daftar format untuk dipilih.\n" +
+	Guide: "Link video biasa menampilkan daftar format untuk dipilih. Balas " +
+		"*audio* atau *mp3* untuk langsung mengambil audio terbaik, atau balas " +
+		"kode format dari daftar.\n" +
 		"Alias *ytmp3* langsung mengunduh audio m4a terbaik, *ytmp4* video terbaik.\n" +
 		"Tambahkan *--doc* atau *-d* untuk mengirim hasilnya sebagai dokumen.\n" +
 		"Link *playlist* menampilkan 10 video per halaman; balas *next*/*prev* " +
@@ -105,7 +118,7 @@ func runYouTube(ctx *hc.Ctx, url string, mode ytMode) {
 
 	switch mode {
 	case ytModeAudio:
-		chosen, ok := res.BestAudioM4A()
+		chosen, ok := res.BestPlayableAudio()
 		if !ok {
 			ctx.Reply("❌ Tidak ada format audio yang bisa diunduh untuk video ini.")
 			return

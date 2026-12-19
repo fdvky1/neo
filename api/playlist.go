@@ -87,19 +87,15 @@ func GetPlaylistSession(chatID, senderID string) (PlaylistSession, bool) {
 
 // ClearPlaylistSession ends the picker for a user.
 func ClearPlaylistSession(chatID, senderID string) {
-	playlistSessions.clear(sessionKey(chatID, senderID))
+	playlistSessions.deleteWhere(sessionKey(chatID, senderID), func(PlaylistSession) bool { return true })
 }
 
-// ClearPlaylistSessionIf ends the picker only if it is still the message with
-// the given ID, so a stale timeout cannot delete a newer page.
-func ClearPlaylistSessionIf(chatID, senderID, messageID string) bool {
-	playlistSessions.mu.Lock()
-	defer playlistSessions.mu.Unlock()
-	key := sessionKey(chatID, senderID)
-	current, ok := playlistSessions.entries[key]
-	if !ok || current.value.MessageID != messageID {
-		return false
-	}
-	delete(playlistSessions.entries, key)
-	return true
+// ExpirePlaylistSession ends the picker when its timeout has passed and it is
+// still the message with the given ID. Checking the expiry too means a timer
+// from an earlier page (same message ID, extended by paging) cannot clear a
+// freshly updated page.
+func ExpirePlaylistSession(chatID, senderID, messageID string) bool {
+	return playlistSessions.expireWhere(sessionKey(chatID, senderID), func(s PlaylistSession) bool {
+		return s.MessageID == messageID
+	})
 }

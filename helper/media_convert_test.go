@@ -3,6 +3,7 @@ package helper
 import (
 	"bytes"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/davidbyttow/govips/v2/vips"
@@ -89,9 +90,29 @@ func TestConvertAudioToOggClipsTo15s(t *testing.T) {
 	}
 }
 
+// hasFFmpegEncoder reports whether the installed ffmpeg was built with the
+// named encoder. Homebrew's default build omits libwebp, so the video sticker
+// test can only run where the encoder exists.
+func hasFFmpegEncoder(name string) bool {
+	out, err := exec.Command("ffmpeg", "-hide_banner", "-encoders").Output()
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[1] == name {
+			return true
+		}
+	}
+	return false
+}
+
 func TestConvertVideoToWebpFitsStickerLimit(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg is not installed")
+	}
+	if !hasFFmpegEncoder("libwebp") {
+		t.Skip("ffmpeg was built without libwebp")
 	}
 
 	// A 20s clip at the default quality is over 1 MB, so this only passes by

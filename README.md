@@ -33,7 +33,8 @@ mounted. Upgrade with `docker compose pull && docker compose up -d`.
 | `/help` | `?`, `h`, `menu` | Lists every command |
 | `/guide` | `panduan`, `cara`, `usage` | Full usage guide for one command |
 | `/ping` | `test`, `tes`, `p` | Response time |
-| `/youtube` | `yt`, `ytdl` | Download YouTube video/audio, or browse and download a playlist |
+| `/youtube` | `yt`, `ytdl`, `ytmp3`, `ytmp4` | Download YouTube video/audio, or browse and download a playlist |
+| `/download` | `dl`, `unduh`, `mp3`, `mp4` | Detect the link and route it to the right downloader; `mp3` converts to audio |
 | `/playlist` | `ytplaylist`, `yta`, `playlistdl` | Download every video on a playlist page |
 | `/tiktok` | `tt`, `tk` | TikTok video or photo without watermark |
 | `/instagram` | `ig` | Instagram photo or video |
@@ -51,7 +52,10 @@ mounted. Upgrade with `docker compose pull && docker compose up -d`.
 
 Prefixes are `!`, `/` and `.`. `/filter`, `/enable`, `/disable`, `/set` and
 `/status` are group-only; `/enable`, `/disable` and `/set` also require group
-admin.
+admin. Every downloader accepts `--doc` / `-d` to send the result as a document.
+
+Replying `audio` or `mp3` to the YouTube format list skips the format code and
+downloads the best playable audio (m4a, then mp3).
 
 `/sticker`'s `sa` alias always asks for audio: a replied/sent video becomes a
 sound sticker, while text or a non-video reply falls back to `/quote`.
@@ -61,16 +65,16 @@ sound sticker, while text or a non-video reply falls back to `/quote`.
 Send `/yt <playlist link>` (or `/playlist <link>`) and the bot shows the first
 10 videos. Reply `next` / `prev` to page through, then `mp3` to download the
 page's audio (sent as a document) or `mp4` to download the videos (sent as
-videos), or `cancel` to stop. Videos are fetched one at a time with a 1-second
-gap to avoid rate limits. A link that names a single video (`v=…` /
-`youtu.be/…`) still opens the normal format picker even when it also carries a
-`list=` parameter.
+videos), or `cancel` to stop. Videos are fetched one at a time with a 2-second
+pause between downloads to avoid rate limits. A link that names a single video
+(`v=…` / `youtu.be/…`) still opens the normal format picker even when it also
+carries a `list=` parameter.
 
 ### Anti-revoke
 
 `/enable antirevoke` makes the bot re-send any message a member deletes, with a
-note naming who deleted it. It only works for messages received while the bot
-was running (content is kept in memory for an hour).
+note naming who deleted it. Remembered messages live in the session SQLite
+store (whatsmeow's retry buffer) for an hour, so they survive a restart.
 
 ### AFK
 
@@ -107,7 +111,7 @@ profile picture, and a broadcast form. State is pushed over PocketBase's
 realtime channel, so the page updates itself.
 
 Broadcasting sends one text to every group and user in the database, with a
-2-second gap per chat and an automatic stop if WhatsApp starts rate limiting.
+2-second gap per chat and a longer pause whenever WhatsApp starts rate limiting.
 The section only appears while WhatsApp is connected. The **Groups only**
 checkbox matches `/broadcast -g`; the draft and the checkbox are saved, so a
 reload keeps them.
@@ -133,10 +137,6 @@ All values come from the environment; `.env` is loaded automatically. See
 Both `SESSION_PATH` and `PB_DATA_DIR` must live on a volume, or you re-scan the
 QR and lose collected data on every redeploy.
 
-`examplestore.db` in the repo is a session for local testing. Copy it to
-`SESSION_PATH` and the bot comes up connected; deleting the copy logs that
-device out, so keep the original as a backup.
-
 ## Build from source
 
 Requirements: Go 1.27+, `libvips` (and `pkg-config` finding it), plus `ffmpeg`
@@ -160,7 +160,7 @@ The bot starts stopped; open the dashboard and press **Start** to pair.
 ## Project layout
 
 ```
-api/        Mono API client (downloads, KBBI, thesaurus)
+api/        Mono API client (downloads, picker sessions)
 antirevoke/ Resends messages a member deletes
 bot/        WhatsApp client lifecycle: start, stop, logout, pairing QR
 cmds/       Commands: download, general, group, media, misc, minigame
@@ -169,7 +169,6 @@ core/       Command registry, middleware, permission checks
 database/   PocketBase app, collections, tracking, filters, greetings, AFK
 greeting/   Welcome/leave card rendering and sending
 helper/     Sticker EXIF, media conversion (vips + ffmpeg)
-msgcache/   In-memory message cache for anti-revoke
-util/       Message parsing helpers
+msgcache/   Message cache for anti-revoke (session SQLite store)
 web/        Admin UI extension and /api/bot routes
 ```
