@@ -22,7 +22,7 @@ var Sticker = &core.Command{
 	Name:        "sticker",
 	Aliases:     []string{"s", "stiker", "sa"},
 	Category:    "media",
-	Description: "Membuat stiker dari foto/video, atau menambah suara ke stiker yang dibalas",
+	Description: "Membuat stiker dari foto/video atau menambahkan suara ke stiker",
 	Usage:       "sticker [nama pack|penerbit] [-a]",
 	Example:     "sticker My Pack|Nama Saya -a · lalu balas videonya",
 	Guide: `*Cara pakai:*
@@ -73,13 +73,13 @@ var Sticker = &core.Command{
 		case msg.GetStickerMessage() != nil:
 			downloadable, mediaType = msg.GetStickerMessage(), "sticker"
 		default:
-			ctx.Usage("Tidak ada foto/video/stiker yang bisa dijadikan stiker. Balas fotonya, atau kirim foto dengan caption perintah.")
+			ctx.Usage("Kirim atau balas foto, video, atau stiker.")
 			return
 		}
 
 		if withAudio {
 			if mediaType != "video" {
-				ctx.Usage("Opsi -a (stiker bersuara) hanya untuk video yang punya suara.")
+				ctx.Usage("Opsi -a hanya bisa dipakai pada video bersuara.")
 				return
 			}
 			data, err := ctx.DownloadMessage(downloadable)

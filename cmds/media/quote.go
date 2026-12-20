@@ -77,7 +77,7 @@ var Quote = &core.Command{
 	Run: func(ctx *hc.Ctx) {
 		quoteURL := os.Getenv("QUOTE_URL")
 		if quoteURL == "" {
-			ctx.Reply("⚙️ Fitur quote belum dikonfigurasi (QUOTE_URL kosong).")
+			ctx.Reply("⚙️ Fitur quote belum dikonfigurasi.")
 			return
 		}
 

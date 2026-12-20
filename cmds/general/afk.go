@@ -23,7 +23,7 @@ var AFK = &core.Command{
 	Name:        "afk",
 	Aliases:     []string{"brb"},
 	Category:    "general",
-	Description: "Menandai diri sedang away (AFK) beserta alasannya",
+	Description: "Menandai diri sedang AFK",
 	Usage:       "afk <alasan>",
 	Example:     "afk makan dulu",
 	Guide: "Setelah AFK, orang yang mention atau membalas pesanmu akan mendapat " +

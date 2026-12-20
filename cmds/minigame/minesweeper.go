@@ -14,17 +14,17 @@ var Minesweeper = &core.Command{
 	Name:        "minesweeper",
 	Aliases:     []string{"minesweeper", "ms"},
 	Category:    "minigame",
-	Description: "Play Minesweeper in WhatsApp",
+	Description: "Mainkan Minesweeper di WhatsApp",
 	Run: func(ctx *hc.Ctx) {
 		htmlBytes, err := os.ReadFile("games/minesweeper.html")
 		if err != nil {
-			ctx.Reply(fmt.Sprintf("Failed to read HTML file: %v", err))
+			ctx.Reply(fmt.Sprintf("❌ Gagal membuka game: %v", err))
 			return
 		}
 
 		_, err = ctx.SendInteractiveHTML(string(htmlBytes))
 		if err != nil {
-			ctx.Reply(fmt.Sprintf("Failed to send game: %v", err))
+			ctx.Reply(fmt.Sprintf("❌ Gagal mengirim game: %v", err))
 		}
 	},
 }

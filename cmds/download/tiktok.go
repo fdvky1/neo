@@ -65,7 +65,7 @@ var TikTok = &core.Command{
 				}
 			}
 		default:
-			ctx.Reply("❌ Tidak ada media yang bisa diunduh untuk link ini.")
+			ctx.Reply("❌ Tidak ada media di link ini.")
 		}
 	},
 }

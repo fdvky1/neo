@@ -71,7 +71,7 @@ func HandleFilterCommand(ctx *hc.Ctx) {
 			return
 		}
 		saveFilter(chatID, key, content)
-		ctx.Reply("✅ Filter *" + key + "* disimpan. Siapa pun yang mengetik *" + key + "* akan dibalas otomatis.")
+		ctx.Reply("✅ Filter *" + key + "* disimpan. Bot akan membalas pesan yang cocok.")
 
 	case "del", "delete", "remove":
 		key := strings.ToLower(payload)

@@ -17,7 +17,7 @@ var Broadcast = &core.Command{
 	Name:        "broadcast",
 	Aliases:     []string{"bc"},
 	Category:    "owner",
-	Description: "Mengirim satu pesan ke semua grup dan pengguna yang tercatat",
+	Description: "Mengirim pesan ke semua chat yang tersimpan",
 	Usage:       "broadcast [-g] <pesan>",
 	Example:     "broadcast -g Pengumuman: bot akan maintenance malam ini",
 	Guide: "Tanpa `-g` pesan dikirim ke semua grup dan pengguna di database.\n" +
@@ -45,12 +45,12 @@ func runBroadcast(ctx *hc.Ctx) {
 		targets += users
 	}
 	if targets == 0 {
-		ctx.Reply("Tidak ada tujuan broadcast di database.")
+		ctx.Reply("Tidak ada chat tujuan.")
 		return
 	}
 
 	if !broadcast.TryLock() {
-		ctx.Reply("Broadcast lain sedang berjalan.")
+		ctx.Reply("Broadcast sedang berjalan.")
 		return
 	}
 	defer broadcast.Unlock()
@@ -59,7 +59,7 @@ func runBroadcast(ctx *hc.Ctx) {
 	if opts.GroupOnly {
 		scope = "grup"
 	}
-	ctx.Send(fmt.Sprintf("📣 Mengirim ke %d %s (~%d detik)…", targets, scope, targets))
+	ctx.Send(fmt.Sprintf("📣 Mengirim ke %d %s (perkiraan %d detik)…", targets, scope, targets))
 
 	start := time.Now()
 	res := broadcast.Send(context.Background(), ctx.Client(), text, opts, nil)

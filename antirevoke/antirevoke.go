@@ -129,6 +129,6 @@ func resend(client *whatsmeow.Client, evt *events.Message, entry msgcache.Entry)
 	header := fmt.Sprintf("🚫 *Pesan dihapus oleh %s*\n\n", deleter)
 	if err := ctx.ResendMessage(entry.Message, header); err != nil {
 		log.Printf("antirevoke: resend %s in %s: %v", entry.Sender, evt.Info.Chat, err)
-		ctx.Send(fmt.Sprintf("🚫 Pesan dari %s telah dihapus, tetapi isinya tidak bisa diambil ulang.", deleter))
+		ctx.Send(fmt.Sprintf("🚫 Pesan %s dihapus, tapi isinya tidak tersimpan.", deleter))
 	}
 }

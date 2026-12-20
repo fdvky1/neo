@@ -73,10 +73,9 @@ Welcome: %s
 Leave: %s
 Anti-revoke: %s
 
-Ubah dengan:
-%senable welcome|leave|antirevoke|both
-%sdisable welcome|leave|antirevoke|both
-%sset welcome|leave <teks>`, onOff(cfg.Welcome), onOff(cfg.Leave), onOff(antiRevoke), prefix, prefix, prefix))
+Aktifkan: %senable <fitur>
+Matikan: %sdisable <fitur>
+Ubah teks: %sset <welcome|leave> <teks>`, onOff(cfg.Welcome), onOff(cfg.Leave), onOff(antiRevoke), prefix, prefix, prefix))
 }
 
 func onOff(v bool) string {
@@ -111,9 +110,9 @@ func greetingToggle(on bool) core.CommandFunc {
 			database.SetAntiRevoke(jid, value)
 		}
 		if on {
-			ctx.Reply("✅ *" + opt.label() + "* dinyalakan.")
+			ctx.Reply("✅ *" + opt.label() + "* aktif.")
 		} else {
-			ctx.Reply("🛑 *" + opt.label() + "* dimatikan.")
+			ctx.Reply("🛑 *" + opt.label() + "* nonaktif.")
 		}
 	}
 }
@@ -148,7 +147,7 @@ var disableCmd = &core.Command{
 var setCmd = &core.Command{
 	Name:        "set",
 	Aliases:     []string{"atur", "setting"},
-	Description: "Mengubah teks greeting welcome/leave",
+	Description: "Mengubah teks sambutan masuk atau keluar",
 	Category:    "Group",
 	Usage:       "set <welcome|leave> <teks>",
 	Example:     "set welcome Halo @%number%, selamat datang di %subject%!",
@@ -176,7 +175,7 @@ var setCmd = &core.Command{
 func greetingText(ctx *hc.Ctx, field, label, text string) {
 	database.SetGreetingText(ctx.ChatJID().String(), field, text)
 	if text == "" {
-		ctx.Reply("↩️ Teks " + label + " dikembalikan ke bawaan.")
+		ctx.Reply("↩️ Teks " + label + " direset ke bawaan.")
 		return
 	}
 	ctx.Reply("✅ Teks " + label + " diperbarui.")

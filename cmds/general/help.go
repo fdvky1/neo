@@ -70,7 +70,7 @@ var Help = &core.Command{
 	Name:        "help",
 	Aliases:     []string{"?", "h", "menu"},
 	Category:    "general",
-	Description: "Shows the bot's features and commands",
+	Description: "Menampilkan daftar perintah bot",
 	Run: func(ctx *hc.Ctx) {
 		loc, err := time.LoadLocation("Asia/Jakarta")
 		if err != nil {
@@ -83,11 +83,11 @@ var Help = &core.Command{
 		var greeting string
 		switch {
 		case hour >= 4 && hour < 12:
-			greeting = "Ohayō"
+			greeting = "Selamat pagi"
 		case hour >= 12 && hour < 18:
-			greeting = "Konnichiwa"
+			greeting = "Selamat siang"
 		default:
-			greeting = "Konbanwa"
+			greeting = "Selamat malam"
 		}
 
 		pushName := ctx.Event().Info.PushName
@@ -105,7 +105,7 @@ var Help = &core.Command{
 		// Replace placeholder with the dynamically used prefix
 		finalMenu := strings.ReplaceAll(cachedMenu, "{{PREFIX}}", prefix)
 
-		header := fmt.Sprintf("%s *%s*👋\n📬 Need help? Here are all of my commands\n", greeting, pushName)
+		header := fmt.Sprintf("%s *%s* 👋\n📬 Daftar perintah bot:\n", greeting, pushName)
 
 		ctx.Reply(header + finalMenu)
 	},
@@ -124,13 +124,13 @@ var Guide = &core.Command{
 	Run: func(ctx *hc.Ctx) {
 		target := strings.ToLower(ctx.Arg(0))
 		if target == "" {
-			ctx.Reply("📖 Ketik " + ctx.Prefix() + "guide <perintah>, contoh: " + ctx.Prefix() + "guide sticker\n\nDaftar perintah: " + ctx.Prefix() + "list")
+			ctx.Reply("📖 Contoh: " + ctx.Prefix() + "guide sticker\nDaftar perintah: " + ctx.Prefix() + "list")
 			return
 		}
 
 		cmd := core.Default.Get(target)
 		if cmd == nil {
-			ctx.Reply("❓ Perintah *" + target + "* tidak ditemukan.\n\nDaftar perintah: " + ctx.Prefix() + "list")
+			ctx.Reply("❓ Perintah *" + target + "* tidak ditemukan.\nKetik " + ctx.Prefix() + "list untuk melihat daftar perintah.")
 			return
 		}
 		ctx.Reply(cmd.Detail(ctx.Prefix()))

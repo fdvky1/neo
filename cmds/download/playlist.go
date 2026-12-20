@@ -45,7 +45,7 @@ var Playlist = &core.Command{
 	Name:        "playlist",
 	Aliases:     []string{"ytplaylist", "yta", "playlistdl"},
 	Category:    "download",
-	Description: "Mengunduh semua video dalam satu halaman playlist YouTube",
+	Description: "Mengunduh video dari playlist YouTube per halaman",
 	Usage:       "playlist <link playlist>",
 	Example:     "playlist https://www.youtube.com/playlist?list=PLxxxxxxxx",
 	Hidden:      true,
@@ -81,11 +81,11 @@ func showPlaylistPage(ctx *hc.Ctx, url string, page int) {
 
 	res, err := api.Default().PlaylistPage(url, page)
 	if err != nil {
-		ctx.Reply("❌ Gagal mengambil playlist: " + err.Error())
+		ctx.Reply("❌ Gagal membuka playlist: " + err.Error())
 		return
 	}
 	if len(res.Videos) == 0 {
-		ctx.Reply("❌ Playlist ini tidak berisi video yang bisa diunduh.")
+		ctx.Reply("❌ Tidak ada video di playlist ini.")
 		return
 	}
 
@@ -154,13 +154,13 @@ func playlistMiddleware(ctx *hc.Ctx) bool {
 		page := session.Page
 		if action == "next" {
 			if !session.Result.HasNextPage {
-				ctx.Reply("📄 Sudah di halaman terakhir.")
+				ctx.Reply("📄 Ini halaman terakhir.")
 				return true
 			}
 			page++
 		} else {
 			if page <= 1 {
-				ctx.Reply("📄 Sudah di halaman pertama.")
+				ctx.Reply("📄 Ini halaman pertama.")
 				return true
 			}
 			page--
@@ -190,7 +190,7 @@ func playlistMiddleware(ctx *hc.Ctx) bool {
 		if session.MessageID != "" {
 			ctx.RevokeMessage(session.MessageID)
 		}
-		ctx.Reply("❌ Pemilihan playlist dibatalkan.")
+		ctx.Reply("❌ Pemilihan dibatalkan.")
 		return true
 	default:
 		return false
@@ -203,7 +203,7 @@ func playlistMiddleware(ctx *hc.Ctx) bool {
 func downloadPlaylistPage(ctx *hc.Ctx, res *api.YtPlaylistResult, kind playlistKind) {
 	videos := res.DownloadableVideos()
 	if len(videos) == 0 {
-		ctx.Reply("❌ Tidak ada video yang bisa diunduh di halaman ini.")
+		ctx.Reply("❌ Tidak ada video di halaman ini.")
 		return
 	}
 

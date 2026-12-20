@@ -56,7 +56,7 @@ var Download = &core.Command{
 	Name:        "download",
 	Aliases:     []string{"dl", "unduh", "mp3", "mp4"},
 	Category:    "download",
-	Description: "Mengunduh link YouTube, Facebook, TikTok, atau Instagram secara otomatis",
+	Description: "Mengunduh video atau audio dari YouTube, Facebook, TikTok, dan Instagram",
 	Usage:       "download <link>",
 	Example:     "dl https://youtu.be/dQw4w9WgXcQ",
 	Guide: "Alias *mp3* mengunduh audio (YouTube memakai ytmp3, media lain " +

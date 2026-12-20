@@ -50,7 +50,7 @@ var Instagram = &core.Command{
 		}
 
 		if len(res.Videos)+len(res.Images) == 0 {
-			ctx.Reply("❌ Tidak ada media yang bisa diunduh. Pastikan postingan publik dan bukan story.")
+			ctx.Reply("❌ Media tidak ditemukan. Pastikan postingannya publik dan bukan Story.")
 			return
 		}
 

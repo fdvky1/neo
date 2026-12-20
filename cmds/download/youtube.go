@@ -115,12 +115,12 @@ func runYouTube(ctx *hc.Ctx, url string, mode ytMode) {
 	ctx.Send("🔎 Mengambil daftar format...")
 	res, err := api.Default().YTQuery(url)
 	if err != nil {
-		ctx.Reply("❌ Gagal mengambil data video: " + err.Error())
+		ctx.Reply("❌ Gagal membuka video: " + err.Error())
 		return
 	}
 
 	if len(res.VideoFormats)+len(res.AudioFormats) == 0 {
-		ctx.Reply("❌ Tidak ada format yang bisa diunduh untuk video ini.")
+		ctx.Reply("❌ Format video tidak tersedia.")
 		return
 	}
 
@@ -128,7 +128,7 @@ func runYouTube(ctx *hc.Ctx, url string, mode ytMode) {
 	case ytModeAudio:
 		chosen, ok := res.BestPlayableAudio()
 		if !ok {
-			ctx.Reply("❌ Tidak ada format audio yang bisa diunduh untuk video ini.")
+			ctx.Reply("❌ Format audio tidak tersedia.")
 			return
 		}
 		if err := helper.DownloadAndSend(ctx, chosen.URL, res.Title); err != nil {
@@ -137,7 +137,7 @@ func runYouTube(ctx *hc.Ctx, url string, mode ytMode) {
 	case ytModeVideo:
 		chosen, ok := res.BestVideo()
 		if !ok {
-			ctx.Reply("❌ Tidak ada format video yang bisa diunduh untuk video ini.")
+			ctx.Reply("❌ Format video tidak tersedia.")
 			return
 		}
 		if err := helper.DownloadAndSend(ctx, chosen.URL, res.Title); err != nil {

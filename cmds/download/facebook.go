@@ -35,7 +35,7 @@ var Facebook = &core.Command{
 		ctx.Send("🔎 Mengambil video...")
 		var res api.YtDownloadResult
 		if err := api.Default().Get("/fb", map[string]string{"url": url}, &res); err != nil {
-			ctx.Reply("❌ Gagal mengambil data video: " + err.Error())
+			ctx.Reply("❌ Gagal mengambil video: " + err.Error())
 			return
 		}
 
