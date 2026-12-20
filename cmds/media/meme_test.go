@@ -8,6 +8,16 @@ import (
 	"testing"
 )
 
+func TestSplitFlag(t *testing.T) {
+	rest, found := splitFlag([]string{"atas", "-s", "bawah"}, "-s")
+	if !found || len(rest) != 2 || rest[0] != "atas" || rest[1] != "bawah" {
+		t.Fatalf("splitFlag = %v, %v", rest, found)
+	}
+	if rest, found := splitFlag([]string{"atas"}, "-s"); found || len(rest) != 1 {
+		t.Fatalf("splitFlag without flag = %v, %v", rest, found)
+	}
+}
+
 func TestSplitMemeText(t *testing.T) {
 	tests := []struct {
 		in, top, bottom string

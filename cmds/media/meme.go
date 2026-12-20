@@ -34,16 +34,21 @@ var memeFont = sync.OnceValue(func() *opentype.Font {
 
 var Meme = &core.Command{
 	Name:        "meme",
-	Aliases:     []string{"mim"},
+	Aliases:     []string{"mim", "smeme"},
 	Category:    "media",
 	Description: "Menambahkan teks atas/bawah ke foto menjadi meme",
-	Usage:       "meme <teks atas>|<teks bawah>",
+	Usage:       "meme <teks atas>|<teks bawah> [-s]",
 	Example:     "meme ketika bug|tapi lulus build",
 	Guide: "Kirim foto dengan caption perintah ini, atau balas fotonya. " +
 		"Pisahkan teks atas dan bawah dengan tanda `|`; salah satunya boleh kosong.\n" +
+		"Tambahkan *-s* (atau pakai alias *smeme*) untuk mengirim hasilnya sebagai stiker.\n" +
 		"Contoh: `meme atas|bawah` atau `meme cuma teks atas`.",
 	Run: func(ctx *hc.Ctx) {
-		if len(ctx.Arguments()) == 0 {
+		args, asSticker := splitFlag(ctx.Arguments(), "-s")
+		if ctx.Cmd() == "smeme" {
+			asSticker = true
+		}
+		if len(args) == 0 {
 			ctx.Usage("Teks meme belum dikirim.")
 			return
 		}
@@ -62,7 +67,7 @@ var Meme = &core.Command{
 			return
 		}
 
-		top, bottom := splitMemeText(strings.Join(ctx.Arguments(), " "))
+		top, bottom := splitMemeText(strings.Join(args, " "))
 		if top == "" && bottom == "" {
 			ctx.Usage("Teks meme kosong.")
 			return
@@ -77,6 +82,11 @@ var Meme = &core.Command{
 		out, err := renderMeme(data, top, bottom)
 		if err != nil {
 			ctx.Reply("❌ Gagal membuat meme: " + err.Error())
+			return
+		}
+		if asSticker {
+			packName, publisher := stickerMeta(nil)
+			sendImageSticker(ctx, out, packName, publisher)
 			return
 		}
 		ctx.SendImage(out, "")

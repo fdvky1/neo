@@ -34,7 +34,7 @@ var Sticker = &core.Command{
 
 *Nama pack:* tambahkan "nama pack|penerbit" setelah perintah. Urutan bebas.`,
 	Run: func(ctx *hc.Ctx) {
-		args, withAudio := splitAudioFlag(ctx.Arguments())
+		args, withAudio := splitFlag(ctx.Arguments(), "-a", "-audio")
 
 		// The "sa" alias means "sticker with audio". A video (sent or quoted)
 		// becomes a sound sticker; an image or sticker becomes a normal
@@ -97,27 +97,41 @@ var Sticker = &core.Command{
 			return
 		}
 
-		var webp []byte
-		switch mediaType {
-		case "image":
-			webp, err = helper.ConvertImageToWebp(data)
-		case "video":
-			webp, err = helper.ConvertVideoToWebp(data)
-		default:
-			webp = data
-		}
-		if err != nil {
-			ctx.Reply("❌ Gagal membuat stiker: " + err.Error())
+		if mediaType == "image" {
+			sendImageSticker(ctx, data, packName, publisher)
 			return
 		}
 
-		finalSticker, err := helper.InjectExif(webp, packName, publisher)
-		if err != nil {
-			ctx.Reply("❌ Gagal menambahkan metadata stiker: " + err.Error())
-			return
+		webp := data
+		if mediaType == "video" {
+			webp, err = helper.ConvertVideoToWebp(data)
+			if err != nil {
+				ctx.Reply("❌ Gagal membuat stiker: " + err.Error())
+				return
+			}
 		}
-		ctx.SendSticker(finalSticker)
+		sendSticker(ctx, webp, packName, publisher)
 	},
+}
+
+// sendImageSticker turns an image into a webp sticker with metadata and sends it.
+func sendImageSticker(ctx *hc.Ctx, img []byte, packName, publisher string) {
+	webp, err := helper.ConvertImageToWebp(img)
+	if err != nil {
+		ctx.Reply("❌ Gagal membuat stiker: " + err.Error())
+		return
+	}
+	sendSticker(ctx, webp, packName, publisher)
+}
+
+// sendSticker injects the sticker metadata into an already-webp image and sends it.
+func sendSticker(ctx *hc.Ctx, webp []byte, packName, publisher string) {
+	finalSticker, err := helper.InjectExif(webp, packName, publisher)
+	if err != nil {
+		ctx.Reply("❌ Gagal menambahkan metadata stiker: " + err.Error())
+		return
+	}
+	ctx.SendSticker(finalSticker)
 }
 
 func stickerMeta(args []string) (packName, publisher string) {
@@ -178,16 +192,24 @@ func couldBeAudio(mimetype, filename string) bool {
 		mimetype == "application/ogg"
 }
 
-// splitAudioFlag strips the -a/-audio flag so it is not read as a pack name.
-func splitAudioFlag(args []string) (rest []string, withAudio bool) {
+// splitFlag strips any of names (case-insensitive) from args, reporting whether
+// one was present, so flags are not read as pack names or meme text.
+func splitFlag(args []string, names ...string) (rest []string, found bool) {
 	for _, a := range args {
-		if strings.EqualFold(a, "-a") || strings.EqualFold(a, "-audio") {
-			withAudio = true
+		matched := false
+		for _, n := range names {
+			if strings.EqualFold(a, n) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			found = true
 			continue
 		}
 		rest = append(rest, a)
 	}
-	return rest, withAudio
+	return rest, found
 }
 
 // sendAudioSticker builds a sound sticker from video (or an existing webp plus
@@ -250,7 +272,7 @@ func audioStickerMiddleware(ctx *hc.Ctx) bool {
 		return false
 	}
 
-	args, _ := splitAudioFlag(ctx.Arguments())
+	args, _ := splitFlag(ctx.Arguments(), "-a", "-audio")
 	packName, publisher := stickerMeta(args)
 
 	audioData, err := ctx.DownloadMessage(source)
