@@ -28,6 +28,7 @@ var TikTok = &core.Command{
 	Description: "Mengunduh video atau foto TikTok tanpa watermark",
 	Usage:       "tiktok <link tiktok>",
 	Example:     "tiktok https://www.tiktok.com/@username/video/1234567890",
+	Hidden:      true,
 	Run: func(ctx *hc.Ctx) {
 		url := ctx.Arg(0)
 		if url == "" {
@@ -53,20 +54,15 @@ var TikTok = &core.Command{
 
 		switch {
 		case len(res.VideoURL) > 0:
-			data, mime, err := api.Download(res.VideoURL[0])
-			if err != nil {
+			if err := helper.DownloadAndSend(ctx, res.VideoURL[0], caption); err != nil {
 				ctx.Reply("❌ Gagal mengunduh video: " + err.Error())
-				return
 			}
-			helper.SendMedia(ctx, data, mime, caption)
 		case len(res.ImageURL) > 0:
 			for i, imgURL := range res.ImageURL {
-				data, mime, err := api.Download(imgURL)
-				if err != nil {
+				if err := helper.DownloadAndSend(ctx, imgURL, caption); err != nil {
 					ctx.Reply(fmt.Sprintf("❌ Gagal mengunduh foto %d: %v", i+1, err))
 					return
 				}
-				helper.SendMedia(ctx, data, mime, caption)
 			}
 		default:
 			ctx.Reply("❌ Tidak ada media yang bisa diunduh untuk link ini.")

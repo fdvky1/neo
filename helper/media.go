@@ -3,7 +3,6 @@ package helper
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"neo/api"
 	hc "neo/context"
@@ -29,27 +28,31 @@ func SendMedia(ctx *hc.Ctx, data []byte, mime, caption string) {
 			ctx.Send("⚠️ Media tidak bisa dikonversi ke mp3, dikirim dalam bentuk aslinya.")
 		}
 	}
-	if ctx.DocumentOnly() || !isPlayable(mime) {
+	if ctx.DocumentOnly() {
 		sendAsDocument(ctx, data, mime, caption)
 		return
 	}
+	// WhatsApp only plays mp4/3gp video and audio; other containers go as documents.
 	switch {
 	case strings.HasPrefix(mime, "video/mp4"), strings.HasPrefix(mime, "video/3gpp"):
 		ctx.SendVideo(data, caption)
 	case strings.HasPrefix(mime, "image/"):
 		ctx.SendImage(data, caption)
-	default:
+	case strings.HasPrefix(mime, "audio/"):
 		ctx.SendAudio(data)
+	default:
+		sendAsDocument(ctx, data, mime, caption)
 	}
 }
 
-// isPlayable reports whether WhatsApp renders the MIME type inline; anything
-// else has to go as a document.
-func isPlayable(mime string) bool {
-	return strings.HasPrefix(mime, "video/mp4") ||
-		strings.HasPrefix(mime, "video/3gpp") ||
-		strings.HasPrefix(mime, "image/") ||
-		strings.HasPrefix(mime, "audio/")
+// DownloadAndSend fetches a URL and sends it through SendMedia.
+func DownloadAndSend(ctx *hc.Ctx, rawURL, caption string) error {
+	data, mime, err := api.Download(rawURL)
+	if err != nil {
+		return err
+	}
+	SendMedia(ctx, data, mime, caption)
+	return nil
 }
 
 func sendAsDocument(ctx *hc.Ctx, data []byte, mime, caption string) {
@@ -134,7 +137,7 @@ func FormatSize(bytes int64) string {
 // the result for this sender. The list is edited when a format is picked and
 // deleted when the picker times out unanswered.
 func SendFormatPicker(ctx *hc.Ctx, res *api.YtDownloadResult) {
-	chat, sender := ctx.ChatJID().String(), ctx.SenderJID().String()
+	chat, sender := ctx.SessionIDs()
 	caption := FormatList(res)
 
 	var sent *waE2E.Message
@@ -162,10 +165,8 @@ func SendFormatPicker(ctx *hc.Ctx, res *api.YtDownloadResult) {
 	session := &api.FormatSession{Result: res, MessageID: id, Message: sent, DocumentOnly: ctx.DocumentOnly()}
 	api.SetFormats(chat, sender, session)
 
-	time.AfterFunc(api.SessionTTL, func() {
-		if api.ClearFormats(chat, sender, session) {
-			ctx.RevokeMessage(id)
-		}
+	ctx.RevokeAfter(id, api.SessionTTL, func() bool {
+		return api.ClearFormats(chat, sender, session)
 	})
 }
 
@@ -200,12 +201,9 @@ func sendSessionFormat(ctx *hc.Ctx, session *api.FormatSession, f api.YtFormat, 
 	// is visible while the media is fetched.
 	ctx.EditOrResend(session.MessageID, replacePickerText(session.Message, progress))
 
-	data, mime, err := api.Download(f.URL)
-	if err != nil {
+	if err := DownloadAndSend(ctx, f.URL, session.Result.Title); err != nil {
 		ctx.Reply("❌ Gagal mengunduh: " + err.Error())
-		return
 	}
-	SendMedia(ctx, data, mime, session.Result.Title)
 }
 
 // replacePickerText returns a copy of a picker message with its text/caption

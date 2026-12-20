@@ -1,21 +1,49 @@
 package download
 
 import (
+	"regexp"
 	"strings"
 
 	hc "neo/context"
 	"neo/core"
 )
 
+var linkInTextRegex = regexp.MustCompile(`(?i)https?://[^\s]+`)
+
 func init() {
 	core.Default.Register(Download)
 	core.Default.Use(docFlagMiddleware)
+	core.Default.Use(quotedLinkMiddleware)
+}
+
+// quotedLinkMiddleware fills an empty download argument from the link in the
+// replied-to message, so "/dl" or "/fb" can be used as a reply.
+func quotedLinkMiddleware(ctx *hc.Ctx) bool {
+	if cmd := core.Default.Get(ctx.Cmd()); cmd == nil || cmd.Category != "download" || cmd == YouTubeSearch || len(ctx.Arguments()) > 0 {
+		return false
+	}
+	if link := findLink(hc.Text(hc.GetQuotedMessage(ctx.Message()))); link != "" {
+		ctx.SetArguments([]string{link})
+	}
+	return false
+}
+
+// isDownloadCommand reports whether the message invoked any download-category
+// command (including the unified /download and its aliases).
+func isDownloadCommand(ctx *hc.Ctx) bool {
+	cmd := core.Default.Get(ctx.Cmd())
+	return cmd != nil && cmd.Category == "download"
+}
+
+// findLink returns the first http(s) URL in text, or "".
+func findLink(text string) string {
+	return linkInTextRegex.FindString(text)
 }
 
 // docFlagMiddleware strips --doc/-d from every download command's arguments
 // and sets DocumentOnly on the context.
 func docFlagMiddleware(ctx *hc.Ctx) bool {
-	if cmd := core.Default.Get(ctx.Cmd()); cmd != nil && cmd.Category == "download" {
+	if isDownloadCommand(ctx) {
 		ctx.SetArguments(parseDocFlag(ctx))
 	}
 	return false
@@ -33,6 +61,8 @@ var Download = &core.Command{
 	Example:     "dl https://youtu.be/dQw4w9WgXcQ",
 	Guide: "Alias *mp3* mengunduh audio (YouTube memakai ytmp3, media lain " +
 		"dikonversi ke mp3 bila bisa), *mp4* mengunduh video terbaik.\n" +
+		"Kirim kata kunci (bukan link) untuk mencari di YouTube, atau balas " +
+		"pesan berisi link dengan perintah ini untuk mengunduhnya.\n" +
 		"Tambahkan *--doc* atau *-d* untuk mengirim hasilnya sebagai dokumen.",
 	Run: func(ctx *hc.Ctx) {
 		url := ctx.Arg(0)
@@ -43,6 +73,14 @@ var Download = &core.Command{
 
 		cmd := ctx.Cmd()
 		source := detectDownloadSource(url)
+		if source == "" {
+			if !strings.Contains(ctx.ArgsFrom(0), "://") {
+				runYouTubeSearch(ctx)
+				return
+			}
+			ctx.Usage("Link tidak dikenali: " + url)
+			return
+		}
 		if source == "youtube" {
 			mode := ytModePicker
 			switch cmd {
@@ -65,8 +103,6 @@ var Download = &core.Command{
 			TikTok.Run(ctx)
 		case "instagram":
 			Instagram.Run(ctx)
-		default:
-			ctx.Usage("Link tidak dikenali: " + url)
 		}
 	},
 }

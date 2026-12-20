@@ -3,6 +3,7 @@ package context
 import (
 	stdctx "context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow"
@@ -69,6 +70,16 @@ func (c *Ctx) EditTextOrResend(id, text string) (string, error) {
 func (c *Ctx) RevokeMessage(id string) error {
 	_, err := c.client.SendMessage(stdctx.Background(), c.event.Info.Chat, c.client.BuildRevoke(c.event.Info.Chat, waTypes.EmptyJID, id))
 	return err
+}
+
+// RevokeAfter deletes the bot's message id after ttl when expire reports the
+// session that owned it is still the current one.
+func (c *Ctx) RevokeAfter(id string, ttl time.Duration, expire func() bool) {
+	time.AfterFunc(ttl, func() {
+		if expire() {
+			c.RevokeMessage(id)
+		}
+	})
 }
 
 func (c *Ctx) SendInteractiveHTML(htmlContent string) (whatsmeow.SendResponse, error) {

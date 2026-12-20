@@ -30,6 +30,7 @@ var Instagram = &core.Command{
 	Description: "Mengunduh foto atau video Instagram",
 	Usage:       "ig <link instagram>",
 	Example:     "ig https://www.instagram.com/p/CbBjBXhPYx-/",
+	Hidden:      true,
 	Run: func(ctx *hc.Ctx) {
 		url := ctx.Arg(0)
 		if url == "" {
@@ -54,21 +55,17 @@ var Instagram = &core.Command{
 		}
 
 		for _, video := range res.Videos {
-			data, mime, err := api.Download(video.Src)
-			if err != nil {
+			if err := helper.DownloadAndSend(ctx, video.Src, ""); err != nil {
 				ctx.Reply("❌ Gagal mengunduh video: " + err.Error())
 				return
 			}
-			helper.SendMedia(ctx, data, mime, "")
 		}
 
 		for _, imgURL := range res.Images {
-			data, mime, err := api.Download(imgURL)
-			if err != nil {
+			if err := helper.DownloadAndSend(ctx, imgURL, ""); err != nil {
 				ctx.Reply("❌ Gagal mengunduh foto: " + err.Error())
 				return
 			}
-			helper.SendMedia(ctx, data, mime, "")
 		}
 	},
 }

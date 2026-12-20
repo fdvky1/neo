@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"strings"
+	"sync"
 
 	hc "neo/context"
 	"neo/core"
@@ -23,6 +24,13 @@ import (
 )
 
 func init() { core.Default.Register(Meme) }
+
+// memeFont is parsed once: opentype.Parse on every render wastes work on a
+// font that never changes.
+var memeFont = sync.OnceValue(func() *opentype.Font {
+	parsed, _ := opentype.Parse(gobold.TTF)
+	return parsed
+})
 
 var Meme = &core.Command{
 	Name:        "meme",
@@ -118,9 +126,9 @@ func renderMeme(imgData []byte, top, bottom string) ([]byte, error) {
 	if fontSize < 18 {
 		fontSize = 18
 	}
-	parsed, err := opentype.Parse(gobold.TTF)
-	if err != nil {
-		return nil, fmt.Errorf("siapkan font: %w", err)
+	parsed := memeFont()
+	if parsed == nil {
+		return nil, fmt.Errorf("siapkan font: font tidak valid")
 	}
 	face, err := opentype.NewFace(parsed, &opentype.FaceOptions{
 		Size: fontSize, DPI: 72, Hinting: font.HintingFull,

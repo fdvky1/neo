@@ -19,9 +19,6 @@ var (
 
 func filterUsage(ctx *hc.Ctx) string {
 	prefix := ctx.Prefix()
-	if prefix == "" {
-		prefix = "."
-	}
 	return fmt.Sprintf(`📋 *Filter grup*
 Filter membalas otomatis saat ada yang mengetik kata kuncinya.
 

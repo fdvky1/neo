@@ -26,18 +26,31 @@ func TestParseDocFlag(t *testing.T) {
 	}
 }
 
+func TestFindLink(t *testing.T) {
+	tests := map[string]string{
+		"cek ini https://youtu.be/dQw4w9WgXcQ ya": "https://youtu.be/dQw4w9WgXcQ",
+		"https://www.tiktok.com/@a/video/1":       "https://www.tiktok.com/@a/video/1",
+		"tanpa link":                              "",
+	}
+	for text, want := range tests {
+		if got := findLink(text); got != want {
+			t.Errorf("findLink(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestDetectDownloadSource(t *testing.T) {
 	tests := map[string]string{
-		"https://youtu.be/dQw4w9WgXcQ":                "youtube",
-		"https://www.youtube.com/watch?v=dQw4w9WgXcQ": "youtube",
-		"https://www.youtube.com/playlist?list=PLabc": "youtube",
-		"https://www.facebook.com/reel/123456":        "facebook",
-		"https://fb.watch/abc":                        "facebook",
-		"https://www.tiktok.com/@user/video/123":      "tiktok",
-		"https://www.instagram.com/p/abc123/":         "instagram",
+		"https://youtu.be/dQw4w9WgXcQ":                                          "youtube",
+		"https://www.youtube.com/watch?v=dQw4w9WgXcQ":                           "youtube",
+		"https://www.youtube.com/playlist?list=PLabc":                           "youtube",
+		"https://www.facebook.com/reel/123456":                                  "facebook",
+		"https://fb.watch/abc":                                                  "facebook",
+		"https://www.tiktok.com/@user/video/123":                                "tiktok",
+		"https://www.instagram.com/p/abc123/":                                   "instagram",
 		"https://www.instagram.com/reel/DhDV6-LodPe/?gwpx=MWNmOWd4ODVtYnJucA==": "instagram",
-		"https://www.instagram.com/share/Icjs7Dh1u":   "instagram",
-		"https://example.com/video.mp4":               "",
+		"https://www.instagram.com/share/Icjs7Dh1u":                             "instagram",
+		"https://example.com/video.mp4":                                         "",
 	}
 	for url, want := range tests {
 		if got := detectDownloadSource(url); got != want {

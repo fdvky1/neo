@@ -207,17 +207,21 @@ func sendAudioSticker(ctx *hc.Ctx, videoData, webp []byte, packName, publisher s
 		ctx.Reply("❌ Gagal mengambil suara dari video (video tanpa audio?): " + err.Error())
 		return
 	}
+	sendStickerWithAudio(ctx, webp, ogg, seconds, 512, 512, true, packName, publisher)
+}
+
+// sendStickerWithAudio injects the audio into the webp sticker and sends it.
+func sendStickerWithAudio(ctx *hc.Ctx, webp, ogg []byte, seconds, width, height uint32, animated bool, packName, publisher string) {
 	if len(ogg) > helper.MaxStickerSize {
 		ctx.Reply("❌ Audio stiker harus di bawah 1 MB.")
 		return
 	}
-
 	finalSticker, err := helper.InjectSoundExif(webp, packName, publisher, ogg)
 	if err != nil {
-		ctx.Reply("❌ Gagal menambahkan metadata stiker: " + err.Error())
+		ctx.Reply("❌ Gagal menyiapkan stiker: " + err.Error())
 		return
 	}
-	if err := ctx.SendAudioSticker(finalSticker, ogg, seconds, 512, 512, true); err != nil {
+	if err := ctx.SendAudioSticker(finalSticker, ogg, seconds, width, height, animated); err != nil {
 		ctx.Reply("❌ Gagal mengirim stiker bersuara: " + err.Error())
 	}
 }
@@ -262,23 +266,11 @@ func audioStickerMiddleware(ctx *hc.Ctx) bool {
 		ctx.Reply("❌ Gagal mengonversi audio: " + err.Error())
 		return true
 	}
-	if len(ogg) > helper.MaxStickerSize {
-		ctx.Reply("❌ Audio stiker harus di bawah 1 MB.")
-		return true
-	}
-
 	webpData, err := ctx.DownloadMessage(sticker)
 	if err != nil {
 		ctx.Reply("❌ Gagal mengunduh stiker: " + err.Error())
 		return true
 	}
-	finalSticker, err := helper.InjectSoundExif(webpData, packName, publisher, ogg)
-	if err != nil {
-		ctx.Reply("❌ Gagal menyiapkan stiker: " + err.Error())
-		return true
-	}
-	if err := ctx.SendAudioSticker(finalSticker, ogg, seconds, sticker.GetWidth(), sticker.GetHeight(), sticker.GetIsAnimated()); err != nil {
-		ctx.Reply("❌ Gagal mengirim stiker bersuara: " + err.Error())
-	}
+	sendStickerWithAudio(ctx, webpData, ogg, seconds, sticker.GetWidth(), sticker.GetHeight(), sticker.GetIsAnimated(), packName, publisher)
 	return true
 }

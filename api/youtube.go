@@ -92,7 +92,28 @@ func (c *Client) YTQuery(rawURL string) (*YtDownloadResult, error) {
 // SessionTTL is how long a picker session stays answerable.
 const SessionTTL = 10 * time.Minute
 
+// sessionKey names the per-chat, per-sender slot a picker session lives in.
 func sessionKey(chatID, senderID string) string { return chatID + "|" + senderID }
+
+// The helpers below key a sessionStore by chat+sender so picker code does not
+// repeat the key and match closures.
+func setSession[T any](s *sessionStore[T], chatID, senderID string, v T) {
+	s.set(sessionKey(chatID, senderID), v)
+}
+
+func getSession[T any](s *sessionStore[T], chatID, senderID string) (T, bool) {
+	return s.get(sessionKey(chatID, senderID))
+}
+
+func clearSession[T any](s *sessionStore[T], chatID, senderID string) {
+	s.deleteWhere(sessionKey(chatID, senderID), func(T) bool { return true })
+}
+
+func expireSession[T any](s *sessionStore[T], chatID, senderID, messageID string, messageIDOf func(T) string) bool {
+	return s.expireWhere(sessionKey(chatID, senderID), func(v T) bool {
+		return messageIDOf(v) == messageID
+	})
+}
 
 // sessionStore is a tiny TTL map keyed by chat+sender, shared by the format
 // and playlist pickers so session expiry lives in one place.
@@ -207,11 +228,11 @@ var formatSessions = newSessionStore[*FormatSession]()
 // SetFormats remembers a picker result for a user, so their next reply with
 // a format ID can be resolved without tracking the picker message ID.
 func SetFormats(chatID, senderID string, session *FormatSession) {
-	formatSessions.set(sessionKey(chatID, senderID), session)
+	setSession(formatSessions, chatID, senderID, session)
 }
 
 func GetFormats(chatID, senderID string) (*FormatSession, bool) {
-	return formatSessions.get(sessionKey(chatID, senderID))
+	return getSession(formatSessions, chatID, senderID)
 }
 
 // TakeFormats consumes the picker session when formatID is downloadable, so

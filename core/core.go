@@ -32,12 +32,6 @@ type Command struct {
 	Run         CommandFunc
 }
 
-// VisibleInMenu reports whether the command is shown in .help. Hidden commands
-// and owner-only features are never listed.
-func (c *Command) VisibleInMenu() bool {
-	return !c.Hidden && c.Category != "owner"
-}
-
 // Detail renders the full usage guide for this command.
 func (c *Command) Detail(prefix string) string {
 	if prefix == "" {
@@ -211,12 +205,18 @@ func (h *Handler) processMessage(client *whatsmeow.Client, evt *events.Message) 
 }
 
 func parseCommand(text string, prefixes []string) (prefix, cmd string, args []string, ok bool) {
+	// Mobile keyboards insert leading spaces and invisible characters (e.g.
+	// zero-width space) that would otherwise hide the prefix or corrupt the
+	// command name.
+	text = strings.TrimLeftFunc(text, func(r rune) bool {
+		return unicode.IsSpace(r) || isInvisible(r)
+	})
 	if text == "" {
 		return
 	}
 	for _, p := range prefixes {
 		if strings.HasPrefix(text, p) {
-			rest := text[len(p):]
+			rest := stripInvisible(text[len(p):])
 			parts := strings.Fields(rest)
 			if len(parts) == 0 {
 				return
@@ -225,6 +225,22 @@ func parseCommand(text string, prefixes []string) (prefix, cmd string, args []st
 		}
 	}
 	return
+}
+
+// isInvisible reports runes that are not whitespace but render as nothing,
+// such as the zero-width space and BOM mobile keyboards can insert.
+func isInvisible(r rune) bool {
+	return r == '\u200b' || r == '\u200c' || r == '\u200d' || r == '\ufeff'
+}
+
+// stripInvisible removes invisible runes from s.
+func stripInvisible(s string) string {
+	return strings.Map(func(r rune) rune {
+		if isInvisible(r) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // IsCommand reports whether text starts with a command prefix followed by a word.

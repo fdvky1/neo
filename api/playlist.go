@@ -71,7 +71,7 @@ var playlistSessions = newSessionStore[PlaylistSession]()
 
 // SetPlaylistSession remembers the playlist a user is browsing.
 func SetPlaylistSession(chatID, senderID, url string, page int, result *YtPlaylistResult, documentOnly bool, messageID string) {
-	playlistSessions.set(sessionKey(chatID, senderID), PlaylistSession{
+	setSession(playlistSessions, chatID, senderID, PlaylistSession{
 		URL:          url,
 		Page:         page,
 		Result:       result,
@@ -82,12 +82,12 @@ func SetPlaylistSession(chatID, senderID, url string, page int, result *YtPlayli
 
 // GetPlaylistSession returns the playlist a user is browsing.
 func GetPlaylistSession(chatID, senderID string) (PlaylistSession, bool) {
-	return playlistSessions.get(sessionKey(chatID, senderID))
+	return getSession(playlistSessions, chatID, senderID)
 }
 
 // ClearPlaylistSession ends the picker for a user.
 func ClearPlaylistSession(chatID, senderID string) {
-	playlistSessions.deleteWhere(sessionKey(chatID, senderID), func(PlaylistSession) bool { return true })
+	clearSession(playlistSessions, chatID, senderID)
 }
 
 // ExpirePlaylistSession ends the picker when its timeout has passed and it is
@@ -95,7 +95,7 @@ func ClearPlaylistSession(chatID, senderID string) {
 // from an earlier page (same message ID, extended by paging) cannot clear a
 // freshly updated page.
 func ExpirePlaylistSession(chatID, senderID, messageID string) bool {
-	return playlistSessions.expireWhere(sessionKey(chatID, senderID), func(s PlaylistSession) bool {
-		return s.MessageID == messageID
+	return expireSession(playlistSessions, chatID, senderID, messageID, func(s PlaylistSession) string {
+		return s.MessageID
 	})
 }

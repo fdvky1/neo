@@ -34,6 +34,7 @@ mounted. Upgrade with `docker compose pull && docker compose up -d`.
 | `/guide` | `panduan`, `cara`, `usage` | Full usage guide for one command |
 | `/ping` | `test`, `tes`, `p` | Response time |
 | `/youtube` | `yt`, `ytdl`, `ytmp3`, `ytmp4` | Download YouTube video/audio, or browse and download a playlist |
+| `/ytsearch` | `yts`, `youtubesearch` | Search YouTube and pick a result to download |
 | `/download` | `dl`, `unduh`, `mp3`, `mp4` | Detect the link and route it to the right downloader; `mp3` converts to audio |
 | `/playlist` | `ytplaylist`, `yta`, `playlistdl` | Download every video on a playlist page |
 | `/tiktok` | `tt`, `tk` | TikTok video or photo without watermark |

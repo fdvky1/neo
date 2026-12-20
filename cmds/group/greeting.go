@@ -68,9 +68,6 @@ func greetingStatus(ctx *hc.Ctx) {
 	cfg := database.LoadGreeting(jid)
 	antiRevoke := database.AntiRevokeEnabled(jid)
 	prefix := ctx.Prefix()
-	if prefix == "" {
-		prefix = "."
-	}
 	ctx.Reply(fmt.Sprintf(`📋 *Status fitur grup*
 Welcome: %s
 Leave: %s

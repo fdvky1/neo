@@ -20,6 +20,7 @@ var Facebook = &core.Command{
 	Description: "Mengunduh video atau audio Facebook",
 	Usage:       "fb <link facebook>",
 	Example:     "fb https://www.facebook.com/reel/10153231379946729",
+	Hidden:      true,
 	Run: func(ctx *hc.Ctx) {
 		url := ctx.Arg(0)
 		if url == "" {
@@ -44,12 +45,9 @@ var Facebook = &core.Command{
 			return
 		}
 
-		data, mime, err := api.Download(best.URL)
-		if err != nil {
+		if err := helper.DownloadAndSend(ctx, best.URL, res.Title); err != nil {
 			ctx.Reply("❌ Gagal mengunduh video: " + err.Error())
-			return
 		}
-		helper.SendMedia(ctx, data, mime, res.Title)
 	},
 }
 

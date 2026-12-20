@@ -9,6 +9,7 @@ import (
 	"neo/api"
 	hc "neo/context"
 	"neo/core"
+	"neo/helper"
 )
 
 func init() {
@@ -47,6 +48,7 @@ var Playlist = &core.Command{
 	Description: "Mengunduh semua video dalam satu halaman playlist YouTube",
 	Usage:       "playlist <link playlist>",
 	Example:     "playlist https://www.youtube.com/playlist?list=PLxxxxxxxx",
+	Hidden:      true,
 	Guide: "Bot menampilkan 10 video pertama. Balas *next* untuk halaman " +
 		"berikutnya atau *prev* untuk kembali.\n" +
 		"Balas *mp3* untuk mengunduh audio halaman ini sebagai dokumen, atau " +
@@ -71,7 +73,7 @@ func runPlaylist(ctx *hc.Ctx) {
 // showPlaylistPage fetches one page and renders the picker. Paging edits the
 // existing picker message in place so pages do not pile up in the chat.
 func showPlaylistPage(ctx *hc.Ctx, url string, page int) {
-	chat, sender := ctx.ChatJID().String(), ctx.SenderJID().String()
+	chat, sender := ctx.SessionIDs()
 	old, _ := api.GetPlaylistSession(chat, sender)
 	if old.MessageID == "" {
 		ctx.Send("🔎 Mengambil playlist halaman " + fmt.Sprint(page) + "...")
@@ -92,10 +94,8 @@ func showPlaylistPage(ctx *hc.Ctx, url string, page int) {
 	caption := playlistCaption(res)
 	id, _ := ctx.EditTextOrResend(old.MessageID, caption)
 	api.SetPlaylistSession(chat, sender, url, res.Page, res, ctx.DocumentOnly(), id)
-	time.AfterFunc(api.SessionTTL, func() {
-		if api.ExpirePlaylistSession(chat, sender, id) {
-			ctx.RevokeMessage(id)
-		}
+	ctx.RevokeAfter(id, api.SessionTTL, func() bool {
+		return api.ExpirePlaylistSession(chat, sender, id)
 	})
 }
 
@@ -137,7 +137,7 @@ func playlistMiddleware(ctx *hc.Ctx) bool {
 	if ctx.Cmd() != "" {
 		return false
 	}
-	chat, sender := ctx.ChatJID().String(), ctx.SenderJID().String()
+	chat, sender := ctx.SessionIDs()
 	session, ok := api.GetPlaylistSession(chat, sender)
 	if !ok {
 		return false
@@ -249,12 +249,12 @@ func downloadPlaylistItem(ctx *hc.Ctx, video api.YtPlaylistVideo, kind playlistK
 		if !ok {
 			return fmt.Errorf("tidak ada format audio")
 		}
-		return downloadAndSend(ctx, title, chosen)
+		return helper.DownloadAndSend(ctx, chosen.URL, title)
 	}
 
 	chosen, ok := query.BestVideo()
 	if !ok {
 		return fmt.Errorf("tidak ada format video")
 	}
-	return downloadAndSend(ctx, title, chosen)
+	return helper.DownloadAndSend(ctx, chosen.URL, title)
 }

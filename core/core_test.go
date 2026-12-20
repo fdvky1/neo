@@ -19,6 +19,12 @@ func TestParseCommand(t *testing.T) {
 	}{
 		{"!sticker Bot|Saya -a", "!", "sticker", 2, true},
 		{".YT https://youtu.be/x", ".", "yt", 1, true},
+		{". yt https://youtu.be/txE3m_00O04?list=RDjo3KsaZ-BdA", ".", "yt", 1, true},
+		{"  . yt https://youtu.be/txE3m_00O04?list=RDjo3KsaZ-BdA", ".", "yt", 1, true},
+		{".​yt https://youtu.be/x", ".", "yt", 1, true},
+		{"​. yt https://youtu.be/x", ".", "yt", 1, true},
+		{". meme ketika bug|tapi lulus build", ".", "meme", 4, true},
+		{".​sticker My Pack|Saya -a", ".", "sticker", 3, true},
 		{"/kbbi rumah tangga", "/", "kbbi", 2, true},
 		{"..", ".", ".", 0, true},
 		{"halo semua", "", "", 0, false},
@@ -59,22 +65,6 @@ func TestLooksLikeCommand(t *testing.T) {
 	} {
 		if got := looksLikeCommand(text); got != want {
 			t.Errorf("looksLikeCommand(%q) = %v, want %v", text, got, want)
-		}
-	}
-}
-
-func TestVisibleInMenu(t *testing.T) {
-	tests := []struct {
-		cmd  Command
-		want bool
-	}{
-		{Command{Name: "yt", Category: "download"}, true},
-		{Command{Name: "guide", Hidden: true}, false},
-		{Command{Name: "broadcast", Category: "owner"}, false},
-	}
-	for _, tt := range tests {
-		if got := tt.cmd.VisibleInMenu(); got != tt.want {
-			t.Errorf("%s.VisibleInMenu() = %v, want %v", tt.cmd.Name, got, tt.want)
 		}
 	}
 }

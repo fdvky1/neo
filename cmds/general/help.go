@@ -28,7 +28,7 @@ func commandsByCategory() (cats []string, byCat map[string][]*core.Command) {
 	cmds := core.Default.GetCommands()
 	byCat = make(map[string][]*core.Command, len(cmds))
 	for _, cmd := range cmds {
-		if !cmd.VisibleInMenu() {
+		if cmd.Hidden || cmd.Category == "owner" {
 			continue
 		}
 		cat := cmd.Category
@@ -96,9 +96,6 @@ var Help = &core.Command{
 		}
 
 		prefix := ctx.Prefix()
-		if prefix == "" {
-			prefix = "."
-		}
 
 		// Calculate the static command layout part only once
 		menuOnce.Do(func() {
