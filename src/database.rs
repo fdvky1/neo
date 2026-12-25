@@ -65,6 +65,14 @@ pub struct FilterRow {
     pub content: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettingRow {
+    pub id: String,
+    pub running: bool,
+    pub broadcast: String,
+    pub broadcast_group_only: bool,
+}
+
 #[derive(Clone)]
 pub struct Database {
     conn: Arc<Mutex<Connection>>,
@@ -757,6 +765,222 @@ impl Database {
         .unwrap_or_default()
     }
 
+    pub fn list_settings(&self) -> Vec<SettingRow> {
+        let conn = self.conn.lock().unwrap();
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id, running, broadcast, broadcast_group_only FROM settings ORDER BY id LIMIT 100",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map([], |row| {
+            Ok(SettingRow {
+                id: row.get(0)?,
+                running: row.get::<_, i64>(1)? != 0,
+                broadcast: row.get(2)?,
+                broadcast_group_only: row.get::<_, i64>(3)? != 0,
+            })
+        })
+        .map(|it| it.flatten().collect())
+        .unwrap_or_default()
+    }
+
+    // --- Collection CRUD (Dashboard) ---
+
+    pub fn create_group(&self, row: &GroupRow) -> Result<GroupRow> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO wa_groups (jid, lid, name, welcome, leave, welcome_text, leave_text, anti_revoke)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                row.jid.trim(),
+                row.lid.trim(),
+                row.name.trim(),
+                if row.welcome { 1 } else { 0 },
+                if row.leave { 1 } else { 0 },
+                row.welcome_text,
+                row.leave_text,
+                if row.anti_revoke { 1 } else { 0 },
+            ],
+        )?;
+        let id = conn.last_insert_rowid();
+        Ok(GroupRow {
+            id,
+            jid: row.jid.trim().to_string(),
+            lid: row.lid.trim().to_string(),
+            name: row.name.trim().to_string(),
+            welcome: row.welcome,
+            leave: row.leave,
+            welcome_text: row.welcome_text.clone(),
+            leave_text: row.leave_text.clone(),
+            anti_revoke: row.anti_revoke,
+        })
+    }
+
+    pub fn update_group(&self, id: i64, row: &GroupRow) -> Result<Option<GroupRow>> {
+        let conn = self.conn.lock().unwrap();
+        let changed = conn.execute(
+            "UPDATE wa_groups
+             SET jid = ?1, lid = ?2, name = ?3, welcome = ?4, leave = ?5,
+                 welcome_text = ?6, leave_text = ?7, anti_revoke = ?8
+             WHERE id = ?9",
+            params![
+                row.jid.trim(),
+                row.lid.trim(),
+                row.name.trim(),
+                if row.welcome { 1 } else { 0 },
+                if row.leave { 1 } else { 0 },
+                row.welcome_text,
+                row.leave_text,
+                if row.anti_revoke { 1 } else { 0 },
+                id,
+            ],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        Ok(Some(GroupRow {
+            id,
+            jid: row.jid.trim().to_string(),
+            lid: row.lid.trim().to_string(),
+            name: row.name.trim().to_string(),
+            welcome: row.welcome,
+            leave: row.leave,
+            welcome_text: row.welcome_text.clone(),
+            leave_text: row.leave_text.clone(),
+            anti_revoke: row.anti_revoke,
+        }))
+    }
+
+    pub fn delete_group(&self, id: i64) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.execute("DELETE FROM wa_groups WHERE id = ?1", params![id])? > 0)
+    }
+
+    pub fn create_user(&self, row: &UserRow) -> Result<UserRow> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO wa_users (jid, lid, push_name, afk, afk_reason) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                row.jid.trim(),
+                row.lid.trim(),
+                row.push_name.trim(),
+                if row.afk { 1 } else { 0 },
+                row.afk_reason,
+            ],
+        )?;
+        let id = conn.last_insert_rowid();
+        Ok(UserRow {
+            id,
+            jid: row.jid.trim().to_string(),
+            lid: row.lid.trim().to_string(),
+            push_name: row.push_name.trim().to_string(),
+            afk: row.afk,
+            afk_reason: row.afk_reason.clone(),
+        })
+    }
+
+    pub fn update_user(&self, id: i64, row: &UserRow) -> Result<Option<UserRow>> {
+        let conn = self.conn.lock().unwrap();
+        let changed = conn.execute(
+            "UPDATE wa_users SET jid = ?1, lid = ?2, push_name = ?3, afk = ?4, afk_reason = ?5 WHERE id = ?6",
+            params![
+                row.jid.trim(),
+                row.lid.trim(),
+                row.push_name.trim(),
+                if row.afk { 1 } else { 0 },
+                row.afk_reason,
+                id,
+            ],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        Ok(Some(UserRow {
+            id,
+            jid: row.jid.trim().to_string(),
+            lid: row.lid.trim().to_string(),
+            push_name: row.push_name.trim().to_string(),
+            afk: row.afk,
+            afk_reason: row.afk_reason.clone(),
+        }))
+    }
+
+    pub fn delete_user(&self, id: i64) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.execute("DELETE FROM wa_users WHERE id = ?1", params![id])? > 0)
+    }
+
+    pub fn create_filter(&self, row: &FilterRow) -> Result<FilterRow> {
+        let conn = self.conn.lock().unwrap();
+        let group_id = row.group_id.trim();
+        let key = row.key.trim().to_lowercase();
+        conn.execute(
+            "INSERT INTO filters (group_id, key, content) VALUES (?1, ?2, ?3)",
+            params![group_id, key, row.content],
+        )?;
+        let id = conn.last_insert_rowid();
+        Ok(FilterRow {
+            id,
+            group_id: group_id.to_string(),
+            key,
+            content: row.content.clone(),
+        })
+    }
+
+    pub fn update_filter(&self, id: i64, row: &FilterRow) -> Result<Option<FilterRow>> {
+        let conn = self.conn.lock().unwrap();
+        let group_id = row.group_id.trim();
+        let key = row.key.trim().to_lowercase();
+        let changed = conn.execute(
+            "UPDATE filters SET group_id = ?1, key = ?2, content = ?3 WHERE id = ?4",
+            params![group_id, key, row.content, id],
+        )?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        Ok(Some(FilterRow {
+            id,
+            group_id: group_id.to_string(),
+            key,
+            content: row.content.clone(),
+        }))
+    }
+
+    pub fn delete_filter_by_id(&self, id: i64) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.execute("DELETE FROM filters WHERE id = ?1", params![id])? > 0)
+    }
+
+    pub fn upsert_setting(&self, row: &SettingRow) -> Result<SettingRow> {
+        let conn = self.conn.lock().unwrap();
+        let id = row.id.trim();
+        conn.execute(
+            "INSERT INTO settings (id, running, broadcast, broadcast_group_only)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(id) DO UPDATE SET
+                running = excluded.running,
+                broadcast = excluded.broadcast,
+                broadcast_group_only = excluded.broadcast_group_only",
+            params![
+                id,
+                if row.running { 1 } else { 0 },
+                row.broadcast,
+                if row.broadcast_group_only { 1 } else { 0 },
+            ],
+        )?;
+        Ok(SettingRow {
+            id: id.to_string(),
+            running: row.running,
+            broadcast: row.broadcast.clone(),
+            broadcast_group_only: row.broadcast_group_only,
+        })
+    }
+
+    pub fn delete_setting(&self, id: &str) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        Ok(conn.execute("DELETE FROM settings WHERE id = ?1", params![id.trim()])? > 0)
+    }
+
     // --- Anti-revoke Message Cache ---
 
     pub fn put_cached_message(&self, chat_jid: &str, msg_id: &str, payload: &[u8], stored_at_ms: i64) {
@@ -864,5 +1088,61 @@ mod tests {
         let t = db.load_targets().unwrap();
         assert_eq!(t.groups, vec!["111@g.us"]);
         assert_eq!(t.users, vec!["628111@s.whatsapp.net"]);
+    }
+
+    #[test]
+    fn test_collection_crud() {
+        let db = Database::open_in_memory().unwrap();
+
+        let g = db.create_group(&GroupRow {
+            id: 0,
+            jid: "123@g.us".into(),
+            lid: "".into(),
+            name: "Test Group".into(),
+            welcome: true,
+            leave: false,
+            welcome_text: "hi".into(),
+            leave_text: "".into(),
+            anti_revoke: true,
+        }).unwrap();
+        assert_eq!(db.list_groups().len(), 1);
+        let updated = db.update_group(g.id, &GroupRow { name: "Renamed".into(), ..g.clone() }).unwrap().unwrap();
+        assert_eq!(updated.name, "Renamed");
+        assert!(db.delete_group(g.id).unwrap());
+        assert!(db.list_groups().is_empty());
+
+        let u = db.create_user(&UserRow {
+            id: 0,
+            jid: "6281@s.whatsapp.net".into(),
+            lid: "".into(),
+            push_name: "Bob".into(),
+            afk: false,
+            afk_reason: "".into(),
+        }).unwrap();
+        assert_eq!(db.list_users().len(), 1);
+        let updated_u = db.update_user(u.id, &UserRow { afk: true, afk_reason: "tidur".into(), ..u.clone() }).unwrap().unwrap();
+        assert!(updated_u.afk);
+        assert!(db.delete_user(u.id).unwrap());
+        assert!(db.list_users().is_empty());
+
+        let f = db.create_filter(&FilterRow {
+            id: 0,
+            group_id: "123@g.us".into(),
+            key: "Rules".into(),
+            content: "Be nice".into(),
+        }).unwrap();
+        assert_eq!(f.key, "rules");
+        assert!(db.delete_filter_by_id(f.id).unwrap());
+        assert!(db.list_filters().is_empty());
+
+        let st = db.upsert_setting(&SettingRow {
+            id: "main".into(),
+            running: true,
+            broadcast: "hello".into(),
+            broadcast_group_only: true,
+        }).unwrap();
+        assert_eq!(st.id, "main");
+        assert_eq!(db.list_settings().len(), 1);
+        assert!(db.delete_setting("main").unwrap());
     }
 }
