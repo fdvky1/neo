@@ -1,4 +1,7 @@
+/target
 *.db
+*.db-shm
+*.db-wal
 .env
 doc.json
 neo

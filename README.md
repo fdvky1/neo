@@ -1,11 +1,11 @@
 # neo
 
-A WhatsApp bot written in Go using [whatsmeow](https://github.com/tulir/whatsmeow). It downloads media, creates stickers, manages group features, and includes a PocketBase admin dashboard.
+A WhatsApp bot written in Rust using [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust). It downloads media, creates stickers, manages group features, and includes an embedded Axum admin dashboard with SQLite persistence.
 
 ## Requirements
 
-- Docker and Docker Compose, or Go 1.27+
-- `libvips` and `pkg-config` to build from source; `ffmpeg` for media conversion
+- Docker and Docker Compose, or Rust (edition 2024 / stable)
+- `ffmpeg` on `PATH` for audio/video/sticker conversion
 
 ## Run
 
@@ -16,12 +16,12 @@ mkdir -p data
 docker compose up -d
 ```
 
-Open <http://localhost:8090/_/>, sign in with `PB_ADMIN_EMAIL` and `PB_ADMIN_PASSWORD`, then select **Bot → Start**. Scan the QR code if prompted. Keep `data/` mounted to preserve the WhatsApp session and bot data.
+Open <http://localhost:8090/_/>, sign in with `PB_ADMIN_EMAIL` and `PB_ADMIN_PASSWORD`, then select **Start**. Scan the QR code if prompted. Keep `data/` mounted to preserve the WhatsApp session and bot data.
 
-To run from source, install `libvips`, `pkg-config`, and `ffmpeg`, then run:
+To run from source, install Rust and `ffmpeg`, then run:
 
 ```sh
-go run .
+cargo run --release
 ```
 
 The bot starts stopped. Open the dashboard and press **Start** to pair it.
@@ -52,9 +52,9 @@ The bot accepts `!`, `/`, or `.` as a prefix. Run `/help` for the full list and 
 | Variable | Purpose |
 | --- | --- |
 | `SESSION_PATH` | WhatsApp session database; keep it on persistent storage |
-| `PB_DATA_DIR` | PocketBase data directory; keep it on persistent storage |
+| `PB_DATA_DIR` | Bot SQLite data directory (`neo.db`); keep it on persistent storage |
 | `PB_HTTP_ADDR` | Dashboard address; empty disables the dashboard |
-| `PB_ADMIN_EMAIL`, `PB_ADMIN_PASSWORD` | Initial dashboard superuser |
+| `PB_ADMIN_EMAIL`, `PB_ADMIN_PASSWORD` | Initial dashboard admin credentials |
 | `MONO_BASEURL`, `MONO_API_KEY` | Backend used by download commands |
 | `QUOTE_URL` | Optional quote API endpoint |
 | `STICKER_NAME`, `STICKER_PUBLISHER` | Default sticker metadata |

@@ -1,33 +1,28 @@
 # Stage: build
-FROM golang:1.27-alpine AS build
-
-# Install build dependencies (CGO for go-sqlite3 + govips)
-RUN apk add --no-cache gcc musl-dev vips-dev
+FROM rust:bookworm AS build
 
 WORKDIR /app
 
-# Download dependencies first
-COPY go.mod go.sum ./
-RUN go mod download
+# Cache dependencies first
+COPY Cargo.toml Cargo.lock ./
+RUN mkdir -p src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
 
-# Copy source code and build
+# Copy full source and embedded assets, then build release binary
 COPY . .
-RUN CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="-w -s" -o /app/neo .
+RUN touch src/main.rs && cargo build --release
 
 # Stage: prod
-FROM alpine:3.24 AS prod
+FROM debian:bookworm-slim AS prod
 
-RUN apk add --no-cache \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
-    vips \
     ca-certificates \
-    tzdata
+    tzdata \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Copy the binary from the build stage
-COPY --from=build /app/neo .
-COPY --from=build /app/games .
+COPY --from=build /app/target/release/neo ./neo
+COPY --from=build /app/games ./games
 
-# Command to run the application
 CMD ["./neo"]
