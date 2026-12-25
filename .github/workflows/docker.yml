@@ -2,10 +2,10 @@ name: Docker
 
 on:
   push:
-    branches: [main]
+    branches: [rust]
     tags: ["v*"]
   pull_request:
-    branches: [main]
+    branches: [rust]
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
@@ -37,7 +37,7 @@ jobs:
             type=ref,event=pr
             type=semver,pattern={{version}}
             type=sha
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=rust,enable=${{ github.ref == 'refs/heads/rust' }}
 
       - uses: docker/build-push-action@v6
         with:
