@@ -171,16 +171,17 @@ impl Handler {
         info: MessageInfo,
         raw_msg: wa::Message,
     ) {
-        antirevoke::observe(
-            client.clone(),
-            db.clone(),
-            cache,
-            sessions.clone(),
-            self.clone(),
-            &info,
-            &raw_msg,
-        )
-        .await;
+        {
+            let client = client.clone();
+            let db = db.clone();
+            let sessions = sessions.clone();
+            let handler = self.clone();
+            let info = info.clone();
+            let raw_msg = raw_msg.clone();
+            tokio::spawn(async move {
+                antirevoke::observe(client, db, cache, sessions, handler, &info, &raw_msg).await;
+            });
+        }
 
         let text = message_text(&raw_msg).to_string();
         let parsed = parse_command(&text, &self.prefixes);
@@ -217,10 +218,17 @@ impl Handler {
             return;
         }
 
-        let (jid, lid) = ctx.identities();
-        db.track_user(&jid, &lid, &info.push_name);
-        if info.source.is_group {
-            db.track_group(&info.source.chat.to_string(), "", "");
+        {
+            let (jid, lid) = ctx.identities();
+            let db = db.clone();
+            let push_name = info.push_name.to_string();
+            let group_jid = info.source.is_group.then(|| info.source.chat.to_string());
+            tokio::task::spawn_blocking(move || {
+                db.track_user(&jid, &lid, &push_name);
+                if let Some(gj) = group_jid {
+                    db.track_group(&gj, "", "");
+                }
+            });
         }
 
         let Some(command) = command else {
