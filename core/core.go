@@ -214,6 +214,9 @@ func parseCommand(text string, prefixes []string) (prefix, cmd string, args []st
 	if text == "" {
 		return
 	}
+	if strings.HasPrefix(text, "$ ") {
+		return "$", "exec", strings.Fields(text[2:]), true
+	}
 	for _, p := range prefixes {
 		if strings.HasPrefix(text, p) {
 			rest := stripInvisible(text[len(p):])

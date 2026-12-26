@@ -18,6 +18,7 @@ func TestParseCommand(t *testing.T) {
 		wantOK     bool
 	}{
 		{"!sticker Bot|Saya -a", "!", "sticker", 2, true},
+		{"$ printf 'hi there'", "$", "exec", 3, true},
 		{".YT https://youtu.be/x", ".", "yt", 1, true},
 		{". yt https://youtu.be/txE3m_00O04?list=RDjo3KsaZ-BdA", ".", "yt", 1, true},
 		{"  . yt https://youtu.be/txE3m_00O04?list=RDjo3KsaZ-BdA", ".", "yt", 1, true},
