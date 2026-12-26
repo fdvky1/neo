@@ -183,10 +183,17 @@ func (h *Handler) processMessage(client *whatsmeow.Client, evt *events.Message) 
 
 	// Every sender who reaches a command is remembered, in groups and DMs.
 	jid, lid := hc.Identities(evt)
-	database.TrackUser(jid, lid, evt.Info.PushName)
+	pushName := evt.Info.PushName
+	var groupJID string
 	if evt.Info.IsGroup {
-		database.TrackGroup(evt.Info.Chat.String(), "", "")
+		groupJID = evt.Info.Chat.String()
 	}
+	go func() {
+		database.TrackUser(jid, lid, pushName)
+		if groupJID != "" {
+			database.TrackGroup(groupJID, "", "")
+		}
+	}()
 
 	// Unknown words are ignored, so ordinary text never gets a "not found"
 	// reply. Only registered commands have a Run to call.
