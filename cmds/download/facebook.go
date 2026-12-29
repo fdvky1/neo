@@ -22,13 +22,8 @@ var Facebook = &core.Command{
 	Example:     "fb https://www.facebook.com/reel/10153231379946729",
 	Hidden:      true,
 	Run: func(ctx *hc.Ctx) {
-		url := ctx.Arg(0)
-		if url == "" {
-			ctx.Usage("Link Facebook belum dikirim.")
-			return
-		}
-		if !fbURLRegex.MatchString(url) {
-			ctx.Usage("Link Facebook tidak valid: " + url)
+		url, ok := linkArg(ctx, fbURLRegex, "Facebook")
+		if !ok {
 			return
 		}
 

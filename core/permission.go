@@ -40,7 +40,7 @@ func CheckCommandPermissions(client *whatsmeow.Client, cmd *Command, evt *events
 			if !evt.Info.IsGroup {
 				return "Perintah ini hanya bisa dipakai di dalam grup."
 			}
-			if !isGroupAdmin(client, evt) {
+			if !IsGroupAdmin(client, evt) {
 				return "Perintah ini hanya bisa dipakai oleh admin grup."
 			}
 		}
@@ -48,10 +48,10 @@ func CheckCommandPermissions(client *whatsmeow.Client, cmd *Command, evt *events
 	return ""
 }
 
-// isGroupAdmin reports whether the sender is an admin of the event's group.
+// IsGroupAdmin reports whether the sender is an admin of the event's group.
 // A failed lookup denies the command: it is safer to ask an admin to retry
 // than to let a non-admin change the group's settings.
-func isGroupAdmin(client *whatsmeow.Client, evt *events.Message) bool {
+func IsGroupAdmin(client *whatsmeow.Client, evt *events.Message) bool {
 	if client == nil {
 		return false
 	}

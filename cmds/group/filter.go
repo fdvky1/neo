@@ -41,6 +41,7 @@ var filterCmd = &core.Command{
 	Description: "Membuat balasan otomatis untuk kata kunci di grup",
 	Category:    "Group",
 	Usage:       "filter add <kata>|<balasan>  |  filter del <kata>",
+	Guide:       "Menambah dan menghapus filter hanya untuk admin grup; *list* bisa dipakai semua member.",
 	Example:     "filter add rules|Baca rules dulu ya",
 	Permissions: []core.Permission{core.PermissionGroupOnly},
 	Run:         HandleFilterCommand,
@@ -62,6 +63,13 @@ func HandleFilterCommand(ctx *hc.Ctx) {
 	action := strings.ToLower(ctx.Arg(0))
 	payload := strings.TrimSpace(ctx.ArgsFrom(1))
 	chatID := ctx.ChatJID().String()
+
+	// Filters make the bot post arbitrary text, so only admins may change
+	// them, matching /enable and /set. Anyone can still list them.
+	if action != "list" && !core.IsGroupAdmin(ctx.Client(), ctx.Event()) {
+		ctx.Reply("Perintah ini hanya bisa dipakai oleh admin grup.")
+		return
+	}
 
 	switch action {
 	case "add":

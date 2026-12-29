@@ -37,8 +37,10 @@ func Observe(client *whatsmeow.Client, evt *events.Message) {
 	// The bot's own messages are not remembered: a revoke of them is ignored
 	// anyway, and storing them would only bloat the session database. Direct
 	// chats are skipped too, because /enable antirevoke is group-only and the
-	// setting is keyed by group JID.
-	if evt.Info.IsFromMe || !evt.Info.IsGroup {
+	// setting is keyed by group JID. Groups that never enabled it are not
+	// stored either: one indexed read beats a write per message, and members
+	// of those groups never agreed to have their messages kept.
+	if evt.Info.IsFromMe || !evt.Info.IsGroup || !database.AntiRevokeEnabled(evt.Info.Chat.String()) {
 		return
 	}
 
@@ -64,13 +66,8 @@ func handleRevoke(client *whatsmeow.Client, evt *events.Message) {
 		return
 	}
 
-	chat := evt.Info.Chat.String()
-	if !database.AntiRevokeEnabled(chat) {
-		return
-	}
-
 	// The bot deleting its own message is not something to echo back.
-	if evt.Info.IsFromMe {
+	if evt.Info.IsFromMe || !database.AntiRevokeEnabled(evt.Info.Chat.String()) {
 		return
 	}
 

@@ -15,7 +15,7 @@ func LoadGreeting(jid string) Greeting {
 	if App == nil || jid == "" {
 		return Greeting{}
 	}
-	rec, found := findOne(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+	rec, found := findGroup(jid)
 	if !found {
 		return Greeting{}
 	}
@@ -37,14 +37,11 @@ func SetGreetingEnabled(jid string, welcome, leave *bool) {
 	trackMu.Lock()
 	defer trackMu.Unlock()
 
-	rec := findOrNew(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+	rec := groupRecord(jid)
 	if rec == nil {
 		return
 	}
 	changed := rec.IsNew()
-	if rec.IsNew() {
-		rec.Set("jid", jid)
-	}
 	if welcome != nil && rec.GetBool("welcome") != *welcome {
 		rec.Set("welcome", *welcome)
 		changed = true
@@ -67,14 +64,11 @@ func SetGreetingText(jid, field, text string) {
 	trackMu.Lock()
 	defer trackMu.Unlock()
 
-	rec := findOrNew(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+	rec := groupRecord(jid)
 	if rec == nil {
 		return
 	}
-	if rec.IsNew() {
-		rec.Set("jid", jid)
-	}
-	if rec.GetString(field) == text && !rec.IsNew() {
+	if !rec.IsNew() && rec.GetString(field) == text {
 		return
 	}
 	rec.Set(field, text)
@@ -86,7 +80,7 @@ func LoadGroupName(jid string) string {
 	if App == nil || jid == "" {
 		return ""
 	}
-	rec, found := findOne(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+	rec, found := findGroup(jid)
 	if !found {
 		return ""
 	}

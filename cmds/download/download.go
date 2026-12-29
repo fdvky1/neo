@@ -35,6 +35,21 @@ func isDownloadCommand(ctx *hc.Ctx) bool {
 	return cmd != nil && cmd.Category == "download"
 }
 
+// linkArg returns the first argument when it is a link re accepts; otherwise
+// it replies with the command's usage and reports false.
+func linkArg(ctx *hc.Ctx, re *regexp.Regexp, site string) (string, bool) {
+	url := ctx.Arg(0)
+	switch {
+	case url == "":
+		ctx.Usage("Link " + site + " belum dikirim.")
+	case !re.MatchString(url):
+		ctx.Usage("Link " + site + " tidak valid: " + url)
+	default:
+		return url, true
+	}
+	return "", false
+}
+
 // findLink returns the first http(s) URL in text, or "".
 func findLink(text string) string {
 	return linkInTextRegex.FindString(text)

@@ -5,7 +5,7 @@ func AntiRevokeEnabled(jid string) bool {
 	if App == nil || jid == "" {
 		return false
 	}
-	rec, found := findOne(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+	rec, found := findGroup(jid)
 	return found && rec.GetBool("anti_revoke")
 }
 
@@ -18,13 +18,11 @@ func SetAntiRevoke(jid string, enabled bool) {
 	trackMu.Lock()
 	defer trackMu.Unlock()
 
-	rec := findOrNew(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+	rec := groupRecord(jid)
 	if rec == nil {
 		return
 	}
-	if rec.IsNew() {
-		rec.Set("jid", jid)
-	} else if rec.GetBool("anti_revoke") == enabled {
+	if !rec.IsNew() && rec.GetBool("anti_revoke") == enabled {
 		return
 	}
 	rec.Set("anti_revoke", enabled)

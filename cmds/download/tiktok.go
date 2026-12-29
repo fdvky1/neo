@@ -30,13 +30,8 @@ var TikTok = &core.Command{
 	Example:     "tiktok https://www.tiktok.com/@username/video/1234567890",
 	Hidden:      true,
 	Run: func(ctx *hc.Ctx) {
-		url := ctx.Arg(0)
-		if url == "" {
-			ctx.Usage("Link TikTok belum dikirim.")
-			return
-		}
-		if !ttURLRegex.MatchString(url) {
-			ctx.Usage("Link TikTok tidak valid: " + url)
+		url, ok := linkArg(ctx, ttURLRegex, "TikTok")
+		if !ok {
 			return
 		}
 

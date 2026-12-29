@@ -57,6 +57,12 @@ func EnsureSuperuser(email, password string) {
 	if App == nil || email == "" || password == "" {
 		return
 	}
+	// The .env.example placeholder is public; seeding it would hand the
+	// dashboard to anyone who can reach the port.
+	if password == "change-me" {
+		log.Printf("database: PB_ADMIN_PASSWORD is the example placeholder, superuser not created")
+		return
+	}
 	if _, err := App.FindAuthRecordByEmail(core.CollectionNameSuperusers, email); err == nil {
 		return
 	}

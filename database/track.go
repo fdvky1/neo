@@ -43,6 +43,20 @@ func findOrNew(collection, filter string, params map[string]any) *core.Record {
 	return core.NewRecord(col)
 }
 
+// findGroup returns the group row keyed by its JID.
+func findGroup(jid string) (*core.Record, bool) {
+	return findOne(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+}
+
+// groupRecord returns the group row, or a new unsaved one with its JID set.
+func groupRecord(jid string) *core.Record {
+	rec := findOrNew(colGroups, "jid = {:jid}", map[string]any{"jid": jid})
+	if rec != nil && rec.IsNew() {
+		rec.Set("jid", jid)
+	}
+	return rec
+}
+
 // TrackUser records a command sender, creating the record on first sight.
 func TrackUser(jid, lid, pushName string) {
 	if App == nil || (jid == "" && lid == "") {

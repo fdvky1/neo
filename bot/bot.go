@@ -175,10 +175,7 @@ func (b *Bot) dropClient(c *whatsmeow.Client) {
 		return
 	}
 	cancel := b.cancelQR
-	b.client = nil
-	b.cancelQR = nil
-	b.qr = ""
-	b.phase = PhaseStopped
+	b.resetLocked()
 	b.mu.Unlock()
 
 	if cancel != nil {
@@ -187,6 +184,14 @@ func (b *Bot) dropClient(c *whatsmeow.Client) {
 	if c.IsConnected() {
 		c.Disconnect()
 	}
+}
+
+// resetLocked forgets the client and pairing state. Caller holds b.mu.
+func (b *Bot) resetLocked() {
+	b.client = nil
+	b.cancelQR = nil
+	b.qr = ""
+	b.phase = PhaseStopped
 }
 
 // Resume reconnects on boot only when the bot was running before the restart.
@@ -250,10 +255,7 @@ func (b *Bot) Logout(ctx context.Context) error {
 		return err
 	}
 	b.mu.Lock()
-	b.client = nil
-	b.qr = ""
-	b.cancelQR = nil
-	b.phase = PhaseStopped
+	b.resetLocked()
 	b.mu.Unlock()
 	// After a logout the bot stays stopped until started again; this also
 	// clears the intent so a restart does not try to revive the dead session.
@@ -327,10 +329,7 @@ func (b *Bot) watch(rawEvt any) {
 	// drop our client too or the next Start would reuse a dead session.
 	if _, ok := rawEvt.(*events.LoggedOut); ok {
 		b.mu.Lock()
-		b.client = nil
-		b.qr = ""
-		b.cancelQR = nil
-		b.phase = PhaseStopped
+		b.resetLocked()
 		b.mu.Unlock()
 		b.setIntent(false)
 	}

@@ -203,7 +203,7 @@ func (h *Handler) processMessage(client *whatsmeow.Client, evt *events.Message) 
 	ctx.SetCommandInfo(command.Detail(prefix))
 
 	if msg := CheckCommandPermissions(client, command, evt); msg != "" {
-		hc.NewCtx(client, evt, prefix, cmd, args).Send(msg)
+		ctx.Send(msg)
 		return
 	}
 

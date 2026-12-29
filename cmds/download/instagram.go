@@ -32,13 +32,8 @@ var Instagram = &core.Command{
 	Example:     "ig https://www.instagram.com/p/CbBjBXhPYx-/",
 	Hidden:      true,
 	Run: func(ctx *hc.Ctx) {
-		url := ctx.Arg(0)
-		if url == "" {
-			ctx.Usage("Link Instagram belum dikirim.")
-			return
-		}
-		if !igURLRegex.MatchString(url) {
-			ctx.Usage("Link Instagram tidak valid: " + url)
+		url, ok := linkArg(ctx, igURLRegex, "Instagram")
+		if !ok {
 			return
 		}
 

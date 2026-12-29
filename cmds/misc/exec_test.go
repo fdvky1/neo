@@ -13,3 +13,14 @@ func TestSplitExecOutput(t *testing.T) {
 		t.Fatalf("splitExecOutput returned %d parts with rune lengths %v", len(parts), []int{utf8.RuneCountInString(parts[0]), utf8.RuneCountInString(parts[1])})
 	}
 }
+
+func TestCappedBuffer(t *testing.T) {
+	b := &cappedBuffer{max: 4}
+	if n, _ := b.Write([]byte("abcdef")); n != 6 || b.String() != "abcd" {
+		t.Fatalf("got n=%d %q, want 6 \"abcd\"", n, b.String())
+	}
+	b.Write([]byte("x"))
+	if b.String() != "abcd" {
+		t.Fatalf("buffer grew past max: %q", b.String())
+	}
+}

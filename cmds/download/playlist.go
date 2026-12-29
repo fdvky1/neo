@@ -58,13 +58,8 @@ var Playlist = &core.Command{
 }
 
 func runPlaylist(ctx *hc.Ctx) {
-	url := ctx.Arg(0)
-	if url == "" {
-		ctx.Usage("Link playlist belum dikirim.")
-		return
-	}
-	if !playlistURLRegex.MatchString(url) {
-		ctx.Usage("Link playlist tidak valid: " + url)
+	url, ok := linkArg(ctx, playlistURLRegex, "playlist")
+	if !ok {
 		return
 	}
 	showPlaylistPage(ctx, url, 1)

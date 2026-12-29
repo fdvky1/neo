@@ -13,12 +13,8 @@ func loadSettings() (*core.Record, bool) {
 }
 
 func settingsRecord() *core.Record {
-	rec, found := loadSettings()
-	if found {
-		return rec
-	}
-	rec = findOrNew(colSettings, "id = {:id}", map[string]any{"id": settingsID})
-	if rec != nil {
+	rec := findOrNew(colSettings, "id = {:id}", map[string]any{"id": settingsID})
+	if rec != nil && rec.IsNew() {
 		rec.Id = settingsID
 	}
 	return rec

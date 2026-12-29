@@ -72,19 +72,7 @@ func Register(app *core.BaseApp, botInstance *bot.Bot) {
 		return e.Next()
 	})
 
-	b.OnChange(func() {
-		data, err := json.Marshal(b.State())
-		if err != nil {
-			return
-		}
-		// Send blocks on the client's unbuffered channel, so never do it inline:
-		// a stalled SSE connection would otherwise freeze the bot's state updates.
-		for _, client := range appRef.SubscriptionsBroker().Clients() {
-			if client.HasSubscription(topic) {
-				routine.FireAndForget(func() { client.Send(subscriptions.Message{Name: topic, Data: data}) })
-			}
-		}
-	})
+	b.OnChange(func() { publish(topic, b.State()) })
 
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		sub, err := fs.Sub(uiFS, "ui")
@@ -273,16 +261,19 @@ func sendBroadcast(e *core.RequestEvent) error {
 	return e.JSON(http.StatusAccepted, map[string]bool{"started": true})
 }
 
-func pushBroadcast(res broadcast.Result) {
-	data, err := json.Marshal(res)
+func pushBroadcast(res broadcast.Result) { publish(broadcastTopic, res) }
+
+// publish sends v to every realtime client subscribed to name. Send blocks on
+// the client's unbuffered channel, so never do it inline: a stalled SSE
+// connection would otherwise freeze the caller.
+func publish(name string, v any) {
+	data, err := json.Marshal(v)
 	if err != nil {
 		return
 	}
 	for _, client := range appRef.SubscriptionsBroker().Clients() {
-		if client.HasSubscription(broadcastTopic) {
-			routine.FireAndForget(func() {
-				client.Send(subscriptions.Message{Name: broadcastTopic, Data: data})
-			})
+		if client.HasSubscription(name) {
+			routine.FireAndForget(func() { client.Send(subscriptions.Message{Name: name, Data: data}) })
 		}
 	}
 }
