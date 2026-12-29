@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
@@ -14,6 +15,7 @@ import (
 	"neo/greeting"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -283,6 +285,15 @@ func syncGroups(client *whatsmeow.Client) {
 	}
 	for _, g := range groups {
 		database.TrackGroup(g.JID.String(), "", g.Name)
+		if slices.ContainsFunc(g.Participants, func(p types.GroupParticipant) bool { return p.JID.IsBot() }) {
+			// GetJoinedGroups caches Meta AI (@bot) as a member; sends then fan out
+			// to it and WhatsApp drops them for everyone. GetGroupInfo recaches
+			// the list without the bot.
+			// shortcut: a later GroupInfo event can re-add it; drop when whatsmeow filters bots itself.
+			if _, err := client.GetGroupInfo(context.Background(), g.JID); err != nil {
+				fmt.Printf("[GROUP] failed to refresh %s: %v\n", g.JID, err)
+			}
+		}
 	}
 }
 
