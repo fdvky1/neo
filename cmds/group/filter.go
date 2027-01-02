@@ -73,7 +73,7 @@ func HandleFilterCommand(ctx *hc.Ctx) {
 
 	switch action {
 	case "add":
-		key, content, err := parseFilter(payload)
+		key, content, err := parseFilter(payload, hc.ParseMessageText(ctx.Event()))
 		if err != nil {
 			ctx.Usage(err.Error())
 			return
@@ -103,15 +103,16 @@ func HandleFilterCommand(ctx *hc.Ctx) {
 	}
 }
 
-// parseFilter splits "kata|balasan" and validates both parts.
-func parseFilter(payload string) (key, content string, err error) {
+// parseFilter reads the keyword from payload ("kata|balasan") and the reply from
+// the raw message text, because payload has lost its original whitespace.
+func parseFilter(payload, raw string) (key, content string, err error) {
 	parts := strings.SplitN(payload, "|", 2)
 	if len(parts) < 2 {
 		return "", "", fmt.Errorf("Format filter salah. Pisahkan kata dan balasan dengan tanda *|*.")
 	}
 	key = strings.ToLower(strings.TrimSpace(parts[0]))
-	content = strings.TrimSpace(parts[1])
-	if key == "" || content == "" {
+	_, content, _ = strings.Cut(raw, "|")
+	if key == "" || strings.TrimSpace(content) == "" {
 		return "", "", fmt.Errorf("Kata kunci atau balasan tidak boleh kosong.")
 	}
 	return key, content, nil
